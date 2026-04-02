@@ -3,6 +3,7 @@ import 'package:cbl/cbl_backend.dart' show TypedDataAdapter;
 
 import '../couchbase_lite_web.dart';
 import '../support/platform_support.dart';
+import 'web_database.dart';
 
 /// Web implementation of [AsyncDatabaseBackend].
 ///
@@ -17,22 +18,19 @@ final class WebAsyncDatabaseBackend implements AsyncDatabaseBackend {
     TypedDataAdapter? typedDataAdapter,
   ]) async {
     await ensureWebInitialized();
-    // TODO: Implement WebDatabase.open via JS interop.
-    throw UnimplementedError('WebDatabase.open is not yet implemented.');
+    return WebDatabase.open(name, config);
   }
 
   @override
   Future<void> remove(String name, {String? directory}) async {
     await ensureWebInitialized();
-    // TODO: Implement database removal via JS interop.
-    throw UnimplementedError('WebDatabase.remove is not yet implemented.');
+    return WebDatabase.remove(name, directory: directory);
   }
 
   @override
   Future<bool> exists(String name, {String? directory}) async {
     await ensureWebInitialized();
-    // TODO: Implement database existence check via JS interop.
-    throw UnimplementedError('WebDatabase.exists is not yet implemented.');
+    return WebDatabase.exists(name, directory: directory);
   }
 
   @override

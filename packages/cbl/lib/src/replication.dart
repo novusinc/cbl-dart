@@ -26,8 +26,10 @@ export 'replication/endpoint.dart' show DatabaseEndpoint, Endpoint, UrlEndpoint;
 export 'replication/replicator.dart'
     show
         AsyncReplicator,
+        DocumentReplicationListener,
         Replicator,
         ReplicatorActivityLevel,
+        ReplicatorChangeListener,
         ReplicatorProgress,
         ReplicatorStatus,
         SyncReplicator;

@@ -5,8 +5,12 @@ import '../typed_data.dart';
 
 /// A conflict between changes in a local and remote [Document].
 ///
+/// This class is intentionally not `final` so that platform-specific backends
+/// (e.g., `cbl_web`) can provide conflict objects for custom conflict
+/// resolvers. The concrete implementation ([ConflictImpl]) remains `final`.
+///
 /// {@category Replication}
-abstract final class Conflict {
+abstract class Conflict {
   /// The id of the conflicting [Document].
   String get documentId;
 

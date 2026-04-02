@@ -10,6 +10,8 @@ export 'src/document/document.dart'
     show DelegateDocument, DocumentDelegate, MutableDelegateDocument;
 export 'src/document/new_document_delegate.dart'
     show DocumentMContext, NewDocumentDelegate;
+export 'src/replication/configuration.dart'
+    show InternalReplicatorConfiguration;
 export 'src/support/backend.dart'
     show AsyncDatabaseBackend, AsyncReplicatorBackend, CblBackend;
 export 'src/typed_data/adapter.dart' show TypedDataAdapter;

@@ -17,7 +17,8 @@ via WebAssembly.
 - **Live Queries** — Reactive, auto-updating query results.
 - **Data Sync** — Bi-directional sync with Couchbase Server via Sync Gateway.
   _Enterprise Edition_
-- **Encryption** — AES-256 database encryption at rest. _Enterprise Edition_
+- **Encryption** — Database encryption at rest, handled by the CBL-JS SDK.
+  _Enterprise Edition_
 
 ## Getting Started
 
@@ -109,7 +110,12 @@ limitations are documented in the
 | Feature | Reason |
 |---------|--------|
 | `Database.copy()` | Not exposed by the JS API |
+| Runtime `createCollection()` | CBL-JS requires collections at open time |
+| Runtime `createIndex()` | CBL-JS requires indexes at open time |
+| `deleteCollection()` | Not supported in CBL-JS |
+| Typed documents | Requires code generation not available on web |
 | Full-text search indexes | Not supported in CBL-JS |
+| JSON query representation | CBL-JS only supports SQL++ strings |
 | Peer-to-peer sync | Not supported in CBL-JS |
 | `SyncDatabase` | Web is async-only |
 
@@ -136,9 +142,67 @@ rethrows it as `UnsupportedError` with a link to the limitations documentation.
 Web databases are stored in the browser's IndexedDB. Browser storage quotas
 apply. There is no equivalent to `Database.copy()` or filesystem-level backup.
 
+### Other notes
+
+- **Encryption** is handled by the `@couchbase/lite-js` Enterprise Edition SDK
+  using AES-GCM via the browser's Web Crypto API. `cbl_web` passes the
+  encryption key through to the JS API as a password — it does not implement
+  its own cryptography. Encrypted databases are not portable between web and
+  native platforms.
+
+> [!CAUTION]
+> On web, **indexed properties and document IDs are NOT encrypted** due to
+> IndexedDB constraints. Only non-indexed document body data is encrypted.
+> See the [CBL-JS encryption docs](https://docs.couchbase.com/couchbase-lite-javascript/current/encryption.html)
+> for details.
+- **Replicator pending document tracking**
+  (`pendingDocumentIdsInCollection`, `isDocumentPendingInCollection`) is not
+  supported by CBL-JS and returns empty/false.
+- **QueryIndex introspection** (`collection.index(name)`) is not exposed by the
+  JS API and returns `null`.
+
+## Web-Only APIs
+
+The `@couchbase/lite-js` SDK has features not in the cross-platform `cbl`
+interfaces. These are exposed as extra methods on the web classes. Import
+`package:cbl_web/cbl_web.dart` and cast to access them:
+
+```dart
+import 'package:cbl_web/cbl_web.dart';
+
+// Database extras
+final webDb = db as WebDatabase;
+await webDb.decrypt('password');
+final blobCount = await webDb.countBlobs();
+WebDatabase.debugMode();  // Enable verbose SDK logging
+
+// Collection extras
+final webCol = collection as WebCollection;
+final ids = await webCol.documentIDs();
+final deleted = await webCol.deletedDocumentIDs();
+await webCol.purgeMultiple(['doc1', 'doc2']);
+await webCol.eachDocument((doc) => print(doc.id));
+
+// Query extras
+final webQuery = query as WebQuery;
+print(webQuery.columnNames);
+webQuery.interrupt();  // Cancel a long-running query
+await webQuery.setParametersFromMap({'type': 'task'});
+
+// Custom N1QL functions (web-only)
+WebQuery.registerUserFunction('SQUARE', (args) {
+  final n = args[0] as num;
+  return n * n;
+});
+```
+
+See [docs/CBL_JS_GAP_ANALYSIS.md](docs/CBL_JS_GAP_ANALYSIS.md) for the full
+feature comparison between CBL-JS and our implementation.
+
 ## Architecture
 
 `cbl_web` implements the same `AsyncDatabase` / `AsyncReplicator` interfaces as
 the native `cbl` package. It plugs in via the `CblBackend` registry in
-`package:cbl/cbl_backend.dart`. See [ARCHITECTURE.md](../../ARCHITECTURE.md)
-for a full explanation of the design.
+`package:cbl/cbl_backend.dart`. See
+[WEB_ARCHITECTURE.md](../../WEB_ARCHITECTURE.md) for a full explanation of the
+design.

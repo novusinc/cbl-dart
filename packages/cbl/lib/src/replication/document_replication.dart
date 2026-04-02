@@ -5,8 +5,12 @@ import 'replicator.dart';
 
 /// Event which is emitted when [Document]s have been replicated.
 ///
+/// This class is intentionally not `final` so that platform-specific backends
+/// can provide replication events. The concrete implementation
+/// ([DocumentReplicationImpl]) remains `final`.
+///
 /// {@category Replication}
-abstract final class DocumentReplication {
+abstract class DocumentReplication {
   /// The source [Replicator].
   Replicator get replicator;
 
@@ -19,8 +23,12 @@ abstract final class DocumentReplication {
 
 /// Information about a [Document] that has been replicated.
 ///
+/// This class is intentionally not `final` so that platform-specific backends
+/// can provide replicated document information. The concrete implementation
+/// ([ReplicatedDocumentImpl]) remains `final`.
+///
 /// {@category Replication}
-abstract final class ReplicatedDocument {
+abstract class ReplicatedDocument {
   /// The id of the replicated [Document].
   String get id;
 

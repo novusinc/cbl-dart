@@ -23,8 +23,12 @@ import 'result_set.dart';
 ///    corresponds to the position of the column among the rest of the unnamed
 ///    columns and starts at `1`.
 ///
+/// This class is intentionally not `final` so that platform-specific backends
+/// (e.g., `cbl_web`) can provide alternative result implementations. The
+/// concrete Fleece-backed implementation ([ResultImpl]) remains `final`.
+///
 /// {@category Query}
-abstract final class Result
+abstract class Result
     implements Iterable<String>, ArrayInterface, DictionaryInterface {
   /// The number of column in this result.
   @override

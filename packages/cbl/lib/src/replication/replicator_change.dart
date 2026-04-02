@@ -2,8 +2,12 @@ import 'replicator.dart';
 
 /// Event which is emitted when the status of a [Replicator] changes.
 ///
+/// This class is intentionally not `final` so that platform-specific backends
+/// can provide change events. The concrete implementation
+/// ([ReplicatorChangeImpl]) remains `final`.
+///
 /// {@category Replication}
-abstract final class ReplicatorChange {
+abstract class ReplicatorChange {
   /// The source [Replicator].
   Replicator get replicator;
 

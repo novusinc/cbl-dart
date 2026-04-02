@@ -46,7 +46,8 @@ export 'query/order_by.dart' show AsyncOrderBy, OrderBy, SyncOrderBy;
 export 'query/ordering.dart' show Ordering, OrderingInterface, SortOrder;
 export 'query/parameters.dart' show Parameters;
 export 'query/prediction.dart' show Prediction, PredictiveModel;
-export 'query/query.dart' show AsyncQuery, Query, SyncQuery;
+export 'query/query.dart'
+    show AsyncQuery, Query, QueryChangeListener, SyncQuery;
 export 'query/query_builder.dart'
     show AsyncQueryBuilder, QueryBuilder, SyncQueryBuilder;
 export 'query/query_change.dart' show QueryChange;

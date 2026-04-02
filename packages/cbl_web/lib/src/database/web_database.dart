@@ -1,0 +1,380 @@
+import 'dart:async';
+import 'dart:js_interop';
+
+import 'package:cbl/cbl.dart';
+
+import '../bindings/cbl_js_bindings.dart';
+import '../query/web_query.dart';
+import '../support/js_interop_utils.dart';
+import '../support/web_errors.dart';
+import 'web_collection.dart';
+import 'web_scope.dart';
+
+/// Web implementation of [AsyncDatabase] backed by a JS Database.
+///
+/// CBL-JS requires collections and indexes to be declared at open time in the
+/// [DatabaseConfig]. This class tracks collection/index declarations and
+/// includes them when opening the database.
+final class WebDatabase implements AsyncDatabase {
+  WebDatabase._(
+    this._jsDatabase,
+    this._name,
+    this._config,
+    this._collectionIndexes,
+  );
+
+  final JSDatabase _jsDatabase;
+  final String _name;
+  final DatabaseConfiguration _config;
+  var _isClosed = false;
+
+  /// Tracks indexes declared per collection. CBL-JS requires indexes to be
+  /// specified at database open time, so we store them for re-opens and
+  /// for the initial open call.
+  ///
+  /// Keys are collection names, values are lists of index definitions.
+  /// The default collection `_default` is always included.
+  final Map<String, List<String>> _collectionIndexes;
+
+  /// Opens a database with the given [name] and [config].
+  ///
+  /// An optional [collections] map declares collection names and their
+  /// property-path indexes. CBL-JS requires these at open time.
+  /// If omitted, only the `_default` collection is declared.
+  static Future<WebDatabase> open(
+    String name, [
+    DatabaseConfiguration? config,
+    Map<String, List<String>>? collections,
+  ]) async {
+    final dbConfig = config ?? DatabaseConfiguration();
+    final collectionIndexes = collections ?? {};
+
+    // Build the CBL-JS DatabaseConfig object.
+    final jsConfigMap = <String, Object?>{
+      'name': name,
+      if (dbConfig.directory != null) 'directory': dbConfig.directory,
+      // CBL-JS uses 'password' (not 'encryptionKey') for database encryption.
+      if (dbConfig.encryptionKey != null)
+        'password': dbConfig.encryptionKey.toString(),
+    };
+
+    // Declare collections with their indexes at open time.
+    // CBL-JS format: { collections: { collName: { indexes: [...] } } }
+    if (collectionIndexes.isNotEmpty) {
+      final jsCollections = <String, Object?>{};
+      for (final entry in collectionIndexes.entries) {
+        jsCollections[entry.key] = {
+          'indexes': entry.value,
+        };
+      }
+      jsConfigMap['collections'] = jsCollections;
+    }
+
+    final jsConfig = dartMapToJSObject(jsConfigMap);
+    final jsDb = await JSDatabase.open(jsConfig).toDartSafe();
+    final db = WebDatabase._(jsDb, name, dbConfig, collectionIndexes);
+    WebDatabaseRegistry.register(db);
+    return db;
+  }
+
+  /// Deletes a database by name.
+  static Future<void> remove(String name, {String? directory}) async {
+    await JSDatabase.delete(name.toJS).toDartSafe();
+  }
+
+  /// Checks whether a database exists.
+  static Future<bool> exists(String name, {String? directory}) async {
+    // The JS API does not have a direct "exists" check.
+    // Try to open and immediately close the database.
+    try {
+      final db = await open(name);
+      db._jsDatabase.close();
+      return true;
+    } on DatabaseException catch (e) {
+      if (e.code == DatabaseErrorCode.notFound ||
+          e.code == DatabaseErrorCode.cantOpenFile ||
+          e.code == DatabaseErrorCode.notADatabaseFile) {
+        return false;
+      }
+      rethrow;
+    }
+  }
+
+  void _checkOpen() {
+    if (_isClosed) {
+      throw DatabaseException(
+        'Database has been closed.',
+        DatabaseErrorCode.notOpen,
+      );
+    }
+  }
+
+  // === Database properties ==================================================
+
+  @override
+  String get name => _name;
+
+  @override
+  String? get path => _isClosed ? null : _jsDatabase.path?.toDart;
+
+  @override
+  DatabaseConfiguration get config => _config;
+
+  /// The underlying JS database object. Exposed for the replicator to set
+  /// `JSReplicatorConfig.database`.
+  JSDatabase get jsDatabase => _jsDatabase;
+
+  // === Scope & Collection access ============================================
+
+  @override
+  Future<AsyncScope> get defaultScope async {
+    _checkOpen();
+    return WebScope(Scope.defaultName, (name) => collection(name));
+  }
+
+  @override
+  Future<List<AsyncScope>> get scopes async {
+    _checkOpen();
+    return [await defaultScope];
+  }
+
+  @override
+  Future<AsyncScope?> scope(String name) async {
+    _checkOpen();
+    if (name == Scope.defaultName) return defaultScope;
+    return null;
+  }
+
+  @override
+  Future<AsyncCollection> get defaultCollection async {
+    _checkOpen();
+    final col = await collection(Collection.defaultName);
+    if (col == null) {
+      throw DatabaseException(
+        'Default collection not found.',
+        DatabaseErrorCode.notFound,
+      );
+    }
+    return col;
+  }
+
+  @override
+  Future<AsyncCollection?> collection(
+    String name, [
+    String scope = Scope.defaultName,
+  ]) async {
+    _checkOpen();
+    if (scope != Scope.defaultName) return null;
+    try {
+      final jsCol = _jsDatabase.getCollection(name.toJS, null);
+      final webScope = WebScope(scope, (n) => collection(n));
+      return WebCollection(jsCol, name, webScope, this);
+    } on Object catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<AsyncCollection>> collections([
+    String scope = Scope.defaultName,
+  ]) async {
+    _checkOpen();
+    if (scope != Scope.defaultName) return [];
+    final result = <AsyncCollection>[];
+    // Return all declared collections.
+    for (final name in _collectionIndexes.keys) {
+      final col = await collection(name);
+      if (col != null) {
+        result.add(col);
+      }
+    }
+    // Always try the default collection.
+    if (!_collectionIndexes.containsKey(Collection.defaultName)) {
+      final col = await collection(Collection.defaultName);
+      if (col != null) {
+        result.add(col);
+      }
+    }
+    return result;
+  }
+
+  @override
+  Future<AsyncCollection> createCollection(
+    String name, [
+    String scope = Scope.defaultName,
+  ]) async {
+    _checkOpen();
+    final existing = await collection(name, scope);
+    if (existing != null) return existing;
+
+    throw UnsupportedError(
+      'Creating collections at runtime is not supported on web. '
+      'Pass a collections map to WebDatabase.open() or declare them '
+      'in the database configuration at open time.',
+    );
+  }
+
+  @override
+  Future<void> deleteCollection(
+    String name, [
+    String scope = Scope.defaultName,
+  ]) async {
+    _checkOpen();
+    throw UnsupportedError(
+      'Deleting collections is not supported on web.',
+    );
+  }
+
+  // === Blob operations ======================================================
+
+  @override
+  Future<void> saveBlob(Blob blob) async {
+    _checkOpen();
+    // Blobs are saved inline with documents on web — no separate blob store.
+  }
+
+  @override
+  Future<Blob?> getBlob(Map<String, Object?> properties) async {
+    _checkOpen();
+    return null;
+  }
+
+  // === Batch operations =====================================================
+
+  @override
+  Future<void> inBatch(FutureOr<void> Function() fn) async {
+    _checkOpen();
+    // CBL-JS handles batching internally. We execute the user's function
+    // directly — individual save/delete calls within it are still routed
+    // through the JS collection APIs.
+    await fn();
+  }
+
+  // === Maintenance ===========================================================
+
+  @override
+  Future<void> performMaintenance(MaintenanceType type) async {
+    _checkOpen();
+    final typeStr = switch (type) {
+      MaintenanceType.compact => 'compact',
+      MaintenanceType.reindex => 'reindex',
+      MaintenanceType.integrityCheck => 'integrityCheck',
+      MaintenanceType.optimize => 'optimize',
+      MaintenanceType.fullOptimize => 'fullOptimize',
+    };
+    await _jsDatabase.performMaintenance(typeStr.toJS).toDartSafe();
+  }
+
+  @override
+  Future<void> changeEncryptionKey(EncryptionKey? newKey) async {
+    _checkOpen();
+    final password = newKey?.toString().toJS;
+    await _jsDatabase.changeEncryptionKey(password).toDartSafe();
+  }
+
+  // === Query ================================================================
+
+  @override
+  Future<AsyncQuery> createQuery(String query, {bool json = false}) async {
+    _checkOpen();
+    if (json) {
+      throw UnsupportedError(
+        'JSON query representation is not supported on web.',
+      );
+    }
+    try {
+      final jsQuery = _jsDatabase.createQuery(query.toJS);
+      return WebQuery(jsQuery, query);
+    } on Object catch (e) {
+      throw convertJSError(e);
+    }
+  }
+
+  // === Lifecycle =============================================================
+
+  @override
+  Future<void> close() async {
+    if (_isClosed) return;
+    _isClosed = true;
+    _jsDatabase.close();
+  }
+
+  @override
+  Future<void> delete() async {
+    _checkOpen();
+    _isClosed = true;
+    await _jsDatabase.closeAndDelete().toDartSafe();
+  }
+
+  @override
+  bool get isClosed => _isClosed;
+
+  // === Web-only methods =====================================================
+
+  /// Decrypts a previously encrypted database using the given [password].
+  ///
+  /// Web-only — not available in the [AsyncDatabase] interface.
+  Future<void> decrypt(String password) async {
+    _checkOpen();
+    await _jsDatabase.decrypt(password.toJS).toDartSafe();
+  }
+
+  /// Reopens the database, optionally with a new configuration.
+  ///
+  /// Web-only — not available in the [AsyncDatabase] interface.
+  Future<WebDatabase> reopen([DatabaseConfiguration? config]) async {
+    _checkOpen();
+    final jsDb = config != null
+        ? await _jsDatabase
+              .reopen(dartMapToJSObject({
+                'name': _name,
+                'directory': config.directory,
+                if (config.encryptionKey != null)
+                  'password': config.encryptionKey.toString(),
+              }))
+              .toDartSafe()
+        : await _jsDatabase.reopen().toDartSafe();
+    final db = WebDatabase._(
+      jsDb,
+      _name,
+      config ?? _config,
+      _collectionIndexes,
+    );
+    WebDatabaseRegistry.register(db);
+    return db;
+  }
+
+  /// Returns the number of blobs stored in this database.
+  ///
+  /// Web-only — not available in the [AsyncDatabase] interface.
+  Future<int> countBlobs() async {
+    _checkOpen();
+    final count = await _jsDatabase.countBlobs().toDartSafe();
+    return count.toDartInt;
+  }
+
+  /// Enables debug mode for verbose CBL-JS SDK logging.
+  ///
+  /// Web-only — call before opening a database.
+  static void debugMode() => JSDatabase.debugMode();
+
+  /// Configures CBL-JS to use IndexedDB as the storage engine.
+  ///
+  /// Web-only — call before opening a database.
+  static void useIndexedDB() => JSDatabase.useIndexedDB();
+}
+
+/// Simple registry so the replicator backend can obtain the [JSDatabase]
+/// reference without threading it through the entire Collection → Scope →
+/// Database chain.
+///
+/// In practice only one [WebDatabase] is open at a time in a browser tab.
+abstract final class WebDatabaseRegistry {
+  static WebDatabase? _lastOpened;
+
+  /// The most recently opened [WebDatabase], or `null`.
+  static WebDatabase? get lastOpened => _lastOpened;
+
+  /// Registers a [WebDatabase] as the current active database.
+  static void register(WebDatabase db) => _lastOpened = db;
+}
