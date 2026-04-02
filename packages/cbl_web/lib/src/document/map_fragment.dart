@@ -154,8 +154,18 @@ class MapMutableFragment extends MapFragment implements MutableFragment {
   MutableFragment operator [](Object indexOrKey) {
     if (indexOrKey is String) {
       final dict = dictionary;
-      if (dict != null) return dict[indexOrKey];
+      if (dict != null) {
+        return dict[indexOrKey];
+      }
     }
+    if (indexOrKey is int) {
+      final arr = array;
+      if (arr != null && indexOrKey >= 0 && indexOrKey < arr.length) {
+        final value = arr.value(indexOrKey);
+        return MapMutableFragment({'_': value}, '_');
+      }
+    }
+    // Return an empty fragment for out-of-range or missing paths.
     return MapMutableFragment({'_': null}, '_');
   }
 }

@@ -13,7 +13,8 @@ final class WebAsyncReplicatorBackend implements AsyncReplicatorBackend {
   Future<AsyncReplicator> create(ReplicatorConfiguration config) async {
     await ensureWebInitialized();
 
-    final webDb = WebDatabaseRegistry.lastOpened;
+    // Find the open WebDatabase for the collections being replicated.
+    final webDb = WebDatabaseRegistry.any;
     if (webDb == null) {
       throw StateError(
         'No WebDatabase is currently open. '

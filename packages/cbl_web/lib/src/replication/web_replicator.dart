@@ -29,6 +29,7 @@ final class WebReplicator implements AsyncReplicator {
   // Stream controllers for property-based callbacks.
   StreamController<ReplicatorChange>? _statusController;
   StreamController<DocumentReplication>? _docController;
+  var _callbacksInstalled = false;
 
   /// Creates a [WebReplicator] from a [ReplicatorConfiguration].
   ///
@@ -64,8 +65,13 @@ final class WebReplicator implements AsyncReplicator {
     }
   }
 
+  /// Server certificate access is not available on web.
   @override
-  Future<Certificate?> get serverCertificate async => null;
+  Future<Certificate?> get serverCertificate =>
+      throw UnsupportedError(
+        'Server certificate access is not supported on web. '
+        'The browser handles TLS certificate verification.',
+      );
 
   @override
   Future<void> start({bool reset = false}) async {
@@ -86,19 +92,18 @@ final class WebReplicator implements AsyncReplicator {
   /// CBL-JS uses `onStatusChange` and `onDocuments` properties, not
   /// `addChangeListener()`.
   void _installCallbacks() {
-    if (_statusController != null) {
-      _jsReplicator.onStatusChange = ((JSReplicatorStatus jsStatus) {
-        final status = _convertStatus(jsStatus);
-        _statusController?.add(_WebReplicatorChange(this, status));
-      }).toJS;
-    }
+    if (_callbacksInstalled) return;
+    _callbacksInstalled = true;
 
-    if (_docController != null) {
-      _jsReplicator.onDocuments = ((JSAny event) {
-        final replication = _convertDocumentReplicationEvent(event);
-        _docController?.add(replication);
-      }).toJS;
-    }
+    _jsReplicator.onStatusChange = ((JSReplicatorStatus jsStatus) {
+      final status = _convertStatus(jsStatus);
+      _statusController?.add(_WebReplicatorChange(this, status));
+    }).toJS;
+
+    _jsReplicator.onDocuments = ((JSAny event) {
+      final replication = _convertDocumentReplicationEvent(event);
+      _docController?.add(replication);
+    }).toJS;
   }
 
   void _ensureStatusController() {
@@ -411,6 +416,9 @@ final class WebReplicator implements AsyncReplicator {
       _ => ReplicatorActivityLevel.stopped,
     };
 
+    // CBL-JS exposes pushed/pulled revision counts but not a total.
+    // Progress is reported as the count of completed revisions; the
+    // progress fraction is always 0.0 or 1.0 since we lack a total.
     final pushed = jsStatus.pushedRevisions?.toDartInt ?? 0;
     final pulled = jsStatus.pulledRevisions?.toDartInt ?? 0;
     final completed = pushed + pulled;

@@ -296,6 +296,7 @@ final class WebDatabase implements AsyncDatabase {
   Future<void> close() async {
     if (_isClosed) return;
     _isClosed = true;
+    WebDatabaseRegistry.unregister(_name);
     _jsDatabase.close();
   }
 
@@ -303,6 +304,7 @@ final class WebDatabase implements AsyncDatabase {
   Future<void> delete() async {
     _checkOpen();
     _isClosed = true;
+    WebDatabaseRegistry.unregister(_name);
     await _jsDatabase.closeAndDelete().toDartSafe();
   }
 
@@ -364,17 +366,22 @@ final class WebDatabase implements AsyncDatabase {
   static void useIndexedDB() => JSDatabase.useIndexedDB();
 }
 
-/// Simple registry so the replicator backend can obtain the [JSDatabase]
-/// reference without threading it through the entire Collection → Scope →
-/// Database chain.
+/// Registry of open [WebDatabase] instances, keyed by name.
 ///
-/// In practice only one [WebDatabase] is open at a time in a browser tab.
+/// The replicator backend uses this to obtain the [JSDatabase] reference
+/// for the database that owns the collections being replicated.
 abstract final class WebDatabaseRegistry {
-  static WebDatabase? _lastOpened;
+  static final _databases = <String, WebDatabase>{};
 
-  /// The most recently opened [WebDatabase], or `null`.
-  static WebDatabase? get lastOpened => _lastOpened;
+  /// Registers an open [WebDatabase].
+  static void register(WebDatabase db) => _databases[db.name] = db;
 
-  /// Registers a [WebDatabase] as the current active database.
-  static void register(WebDatabase db) => _lastOpened = db;
+  /// Unregisters a [WebDatabase] by name (called on close/delete).
+  static void unregister(String name) => _databases.remove(name);
+
+  /// Returns the open [WebDatabase] with the given [name], or `null`.
+  static WebDatabase? byName(String name) => _databases[name];
+
+  /// Returns any open [WebDatabase], or `null`.
+  static WebDatabase? get any => _databases.values.firstOrNull;
 }

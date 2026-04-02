@@ -65,8 +65,8 @@ final class StorageQuotaManager {
       final quota = (estimate.getProperty('quota'.toJS) as JSNumber?)?.toDartInt ?? 0;
 
       return StorageQuota(usage: usage, quota: quota);
-    } catch (e) {
-      // If API not available, return zero quota
+    } on Object catch (_) {
+      // If API not available, return zero quota.
       return StorageQuota(usage: 0, quota: 0);
     }
   }
@@ -81,13 +81,13 @@ final class StorageQuotaManager {
       if (storage == null) return false;
 
       final result = await storage.persist().toDart;
-      return result as bool;
-    } catch (e) {
+      return result.toDart;
+    } on Object catch (_) {
       return false;
     }
   }
 
-  /// Checks if storage is persistent
+  /// Checks if storage is persistent.
   static Future<bool> isPersisted() async {
     try {
       final navigator = _getNavigator();
@@ -97,8 +97,8 @@ final class StorageQuotaManager {
       if (storage == null) return false;
 
       final result = await storage.persisted().toDart;
-      return result as bool;
-    } catch (e) {
+      return result.toDart;
+    } on Object catch (_) {
       return false;
     }
   }
@@ -126,7 +126,7 @@ final class StorageQuotaManager {
   static JSNavigator? _getNavigator() {
     try {
       return navigator;
-    } catch (e) {
+    } on Object catch (_) {
       return null;
     }
   }

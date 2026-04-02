@@ -8,14 +8,17 @@ import '../bindings/cbl_js_events.dart';
 ///
 /// Uses type-safe [JSError] extension type for error parsing.
 CouchbaseLiteException convertJSError(Object error) {
-  if (error is! JSAny) {
+  // On web, JS errors are JSAny. Use try/catch for the cast since
+  // `is` checks on JS extension types may not be reliable.
+  final JSError errorObj;
+  try {
+    errorObj = (error as JSAny) as JSError;
+  } on Object catch (_) {
     return DatabaseException(
       error.toString(),
       DatabaseErrorCode.unexpectedError,
     );
   }
-
-  final errorObj = error as JSError;
 
   final nameStr = errorObj.name?.toDart ?? 'Error';
   final messageStr = errorObj.message?.toDart ?? 'Unknown error';

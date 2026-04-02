@@ -8,6 +8,7 @@ library;
 
 export 'src/document/document.dart'
     show DelegateDocument, DocumentDelegate, MutableDelegateDocument;
+export 'src/document/fragment.dart' show DocumentFragmentImpl;
 export 'src/document/new_document_delegate.dart'
     show DocumentMContext, NewDocumentDelegate;
 export 'src/replication/configuration.dart'

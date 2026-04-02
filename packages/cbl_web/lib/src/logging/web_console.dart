@@ -1,10 +1,8 @@
 import 'dart:js_interop';
 
-/// JS console bindings for logging
-@JS('console')
+/// JS console bindings for logging.
+@JS()
 extension type JSConsole._(JSObject _) implements JSObject {
-  external static JSConsole get console;
-  
   external JSVoid log(JSString message);
   external JSVoid info(JSString message);
   external JSVoid warn(JSString message);
@@ -12,5 +10,6 @@ extension type JSConsole._(JSObject _) implements JSObject {
   external JSVoid debug(JSString message);
 }
 
-/// Gets the browser console instance
-JSConsole get console => JSConsole.console;
+/// Gets the browser console instance.
+@JS('console')
+external JSConsole get console;

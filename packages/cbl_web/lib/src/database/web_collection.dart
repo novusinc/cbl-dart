@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:cbl/cbl.dart';
+import 'package:cbl/cbl_backend.dart' show DocumentFragmentImpl;
 import 'package:meta/meta.dart';
 
 import '../bindings/cbl_js_bindings.dart';
@@ -49,7 +50,7 @@ final class WebCollection implements AsyncCollection {
   @override
   Future<DocumentFragment> operator [](String id) async {
     final doc = await document(id);
-    return DocumentFragment(doc);
+    return DocumentFragmentImpl(doc);
   }
 
   @override
@@ -84,12 +85,15 @@ final class WebCollection implements AsyncCollection {
               ? jsDocumentToDart(theirs)
               : null;
           final result = conflictHandler(dartMine, dartTheirs);
-          // CBL-JS conflict handlers must be synchronous.
           if (result is bool) {
             return result ? mine : null;
           }
-          // Async conflict handler — allow by default.
-          return mine;
+          // FutureOr<bool> that isn't bool must be Future<bool>.
+          // CBL-JS conflict handlers must be synchronous.
+          throw UnsupportedError(
+            'Async conflict handlers are not supported on web. '
+            'Return a bool synchronously from SaveConflictHandler.',
+          );
         }).toJS;
 
     try {

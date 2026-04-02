@@ -81,11 +81,11 @@ extension type JSCollection._(JSObject _) implements JSObject {
   /// Creates a new document
   external JSDocument createDocument(JSString? id, JSAny? data);
   
-  /// Saves a document.
-  external JSPromise save(JSDocument document, [JSFunction? conflictHandler]);
+  /// Saves a document (plain JS object).
+  external JSPromise save(JSObject document, [JSFunction? conflictHandler]);
 
-  /// Deletes a document.
-  external JSPromise delete(JSDocument document);
+  /// Deletes a document (plain JS object).
+  external JSPromise delete(JSObject document);
   
   /// Gets the document count
   external JSPromise<JSNumber> get count;
@@ -114,14 +114,14 @@ extension type JSCollection._(JSObject _) implements JSObject {
   /// Gets all index names
   external JSPromise<JSArray<JSString>> get indexes;
   
-  /// Sets document expiration
+  /// Sets document expiration.
   external JSPromise setDocumentExpiration(
-    JSDocument document,
+    JSObject document,
     JSAny? expiration,
   );
-  
-  /// Gets document expiration
-  external JSPromise<JSAny?> getDocumentExpiration(JSDocument document);
+
+  /// Gets document expiration.
+  external JSPromise<JSAny?> getDocumentExpiration(JSObject document);
   
   /// Updates multiple documents in a batch.
   external JSPromise updateMultiple(JSAny options);

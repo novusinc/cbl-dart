@@ -12,6 +12,7 @@ resolution: workspace
 dependencies:
   cbl:
     path: ../cbl
+  meta: ^1.0.0
   yaml: ^3.1.1
 
 flutter:

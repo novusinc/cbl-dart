@@ -21,6 +21,8 @@ final class WebQuery implements AsyncQuery {
   final String _queryString;
   Parameters? _parameters;
   var _isClosed = false;
+  var _executing = false;
+  var _pendingReExecution = false;
 
   void _checkOpen() {
     if (_isClosed) {
@@ -90,32 +92,52 @@ final class WebQuery implements AsyncQuery {
     }
   }
 
+  /// Creates a JS callback that serializes query re-execution.
+  ///
+  /// Rapid change events are coalesced — if an execution is in flight, the
+  /// next change is queued and fires once the current execution completes.
+  /// This prevents out-of-order results.
+  JSFunction _createChangeCallback(StreamController<QueryChange> controller) =>
+      ((JSAny event) {
+        if (_executing) {
+          _pendingReExecution = true;
+          return;
+        }
+        _reExecuteAndEmit(controller);
+      }).toJS;
+
+  void _reExecuteAndEmit(StreamController<QueryChange> controller) {
+    _executing = true;
+    execute().then(
+      (resultSet) {
+        if (!controller.isClosed) {
+          controller.add(QueryChange(this, resultSet));
+        }
+        _executing = false;
+        if (_pendingReExecution) {
+          _pendingReExecution = false;
+          _reExecuteAndEmit(controller);
+        }
+      },
+      onError: (Object e) {
+        if (!controller.isClosed) {
+          controller.addError(e);
+        }
+        _executing = false;
+      },
+    );
+  }
+
   @override
   Future<ListenerToken> addChangeListener(
     QueryChangeListener listener,
   ) async {
     _checkOpen();
     final controller = StreamController<QueryChange>();
-
-    final jsCallback = ((JSAny event) {
-      // Re-execute asynchronously and push results to the stream.
-      execute().then(
-        (resultSet) {
-          if (!controller.isClosed) {
-            controller.add(QueryChange(this, resultSet));
-          }
-        },
-        onError: (Object e) {
-          if (!controller.isClosed) {
-            controller.addError(e);
-          }
-        },
-      );
-    }).toJS;
-
-    final jsToken = _jsQuery.addChangeListener(jsCallback);
+    final jsToken = _jsQuery.addChangeListener(
+      _createChangeCallback(controller),
+    );
     final subscription = controller.stream.listen(listener);
-
     return WebListenerToken.fromJSToken(subscription, jsToken);
   }
 
@@ -130,24 +152,9 @@ final class WebQuery implements AsyncQuery {
   AsyncListenStream<QueryChange> changes() {
     _checkOpen();
     final controller = StreamController<QueryChange>();
-
-    final jsCallback = ((JSAny event) {
-      execute().then(
-        (resultSet) {
-          if (!controller.isClosed) {
-            controller.add(QueryChange(this, resultSet));
-          }
-        },
-        onError: (Object e) {
-          if (!controller.isClosed) {
-            controller.addError(e);
-          }
-        },
-      );
-    }).toJS;
-
-    final jsToken = _jsQuery.addChangeListener(jsCallback);
-
+    final jsToken = _jsQuery.addChangeListener(
+      _createChangeCallback(controller),
+    );
     return SimpleAsyncListenStream(
       controller.stream,
       () async {
