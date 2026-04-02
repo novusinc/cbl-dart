@@ -5,6 +5,8 @@ export 'src/extension.dart';
 export 'src/log.dart';
 export 'src/query.dart';
 export 'src/replication.dart';
+export 'src/support/backend.dart'
+    show AsyncDatabaseBackend, AsyncReplicatorBackend, CblBackend;
 export 'src/support/listener_token.dart' show ListenerToken;
 export 'src/support/resource.dart' show ClosableResource, Resource;
 export 'src/support/streams.dart' show AsyncListenStream;

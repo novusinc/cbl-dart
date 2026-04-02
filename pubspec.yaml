@@ -20,6 +20,7 @@ workspace:
   - packages/cbl_generator
   - packages/cbl_sentry
   - packages/cbl_sentry/example
+  - packages/cbl_web
   - tool
 
 dev_dependencies:

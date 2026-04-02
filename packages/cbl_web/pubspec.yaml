@@ -1,0 +1,23 @@
+name: cbl_web
+description: >-
+  Couchbase Lite web support using Couchbase Lite JavaScript SDK.
+  Provides a web backend for the cbl package via @couchbase/lite-js.
+version: 4.0.0-dev.1
+
+environment:
+  sdk: ^3.10.0
+
+resolution: workspace
+
+dependencies:
+  cbl:
+    path: ../cbl
+  web: ^1.1.0
+  yaml: ^3.1.1
+
+flutter:
+  plugin:
+    platforms:
+      web:
+        pluginClass: CblWebPlugin
+        fileName: cbl_web.dart

@@ -9,6 +9,7 @@ import '../log/log.dart';
 import '../query/prediction.dart';
 import '../query/query.dart';
 import '../replication/replicator.dart';
+import '../support/backend.dart';
 import '../support/isolate.dart';
 import '../support/resource.dart';
 import '../support/tracing.dart';
@@ -17,7 +18,6 @@ import '../typed_data/adapter.dart';
 import 'collection.dart';
 import 'database_configuration.dart';
 import 'ffi_database.dart';
-import 'proxy_database.dart';
 import 'scope.dart';
 
 /// Conflict-handling options when saving or deleting a document.
@@ -407,23 +407,23 @@ abstract interface class AsyncDatabase implements Database {
     TypedDataAdapter? typedDataAdapter,
   ]) => asyncOperationTracePoint(
     () => OpenDatabaseOp(name, config),
-    () => WorkerDatabase.open(name, config, typedDataAdapter),
+    () => CblBackend.asyncDatabase.open(name, config, typedDataAdapter),
   );
 
   /// {@macro cbl.Database.remove}
   static Future<void> remove(String name, {String? directory}) =>
-      WorkerDatabase.remove(name, directory: directory);
+      CblBackend.asyncDatabase.remove(name, directory: directory);
 
   /// {@macro cbl.Database.exists}
   static Future<bool> exists(String name, {String? directory}) =>
-      WorkerDatabase.exists(name, directory: directory);
+      CblBackend.asyncDatabase.exists(name, directory: directory);
 
   /// {@macro cbl.Database.copy}
   static Future<void> copy({
     required String from,
     required String name,
     DatabaseConfiguration? config,
-  }) => WorkerDatabase.copy(from: from, name: name, config: config);
+  }) => CblBackend.asyncDatabase.copy(from: from, name: name, config: config);
 
   @override
   Future<AsyncScope> get defaultScope;

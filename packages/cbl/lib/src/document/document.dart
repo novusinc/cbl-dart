@@ -3,21 +3,17 @@
 import 'dart:async';
 import 'dart:collection';
 
-import '../bindings.dart';
 import '../database/collection.dart';
 import '../database/database_base.dart';
-import '../fleece/containers.dart' show Doc;
-import '../fleece/decoder.dart';
-import '../fleece/dict_key.dart';
-import '../fleece/encoder.dart';
-import '../fleece/integration/integration.dart';
 import '../support/errors.dart';
 import '../support/utils.dart';
 import 'array.dart';
 import 'blob.dart';
-import 'common.dart';
 import 'dictionary.dart';
 import 'fragment.dart';
+import 'new_document_delegate.dart';
+export 'new_document_delegate.dart'
+    show DocumentMContext, NewDocumentDelegate;
 
 /// A Couchbase Lite document.
 ///
@@ -74,6 +70,10 @@ abstract final class MutableDocument
 
 /// An interface to abstract over the differences between the documents of the
 /// different database implementations.
+///
+/// Each database backend (FFI, proxy, web) provides its own delegate
+/// implementation. The delegate owns the property storage format — native
+/// delegates use Fleece, web delegates can use plain Maps.
 abstract interface class DocumentDelegate {
   /// The document's id.
   String get id;
@@ -87,106 +87,37 @@ abstract interface class DocumentDelegate {
   /// The document's timestamp.
   int get timestamp;
 
-  /// The document's encoded properties.
-  Data? get encodedProperties;
+  /// The document's encoded properties in a backend-specific format.
+  Object? get encodedProperties;
 
-  set encodedProperties(Data? value);
+  set encodedProperties(Object? value);
 
-  /// Creates a new [MRoot] which contains the documents properties, based on
-  /// the current state of this delegate.
+  /// Creates the property storage for this document.
   ///
-  /// The returned [MRoot] must have the mutability as required by [isMutable].
-  MRoot createMRoot(DelegateDocument document, {required bool isMutable});
+  /// Native delegates return Fleece-backed [Dictionary]/[MutableDictionary].
+  /// Web delegates can return Map-backed implementations.
+  ///
+  /// When [isMutable] is `true`, the returned value must be a
+  /// [MutableDictionary].
+  Dictionary createProperties(
+    DelegateDocument document, {
+    required bool isMutable,
+  });
+
+  /// Encodes this document's properties for persistence.
+  ///
+  /// Native delegates encode to Fleece binary format.
+  /// Web delegates may encode to JSON or delegate to the JS API.
+  ///
+  /// If [saveExternalData] is `true`, external data (e.g., blobs) is saved
+  /// before encoding.
+  FutureOr<Object> encodeProperties({
+    bool saveExternalData = false,
+    Object? database,
+  });
 
   /// Returns a copy of this delegate which can be used for a mutable document.
   DocumentDelegate toMutable();
-}
-
-/// A [DocumentDelegate] that is used when a new [MutableDocument] is created,
-/// until it is saved.
-///
-/// When a new [MutableDocument] is created there is no way to know into which
-/// database it will be saved. Until that point this type of delegate is used.
-/// This way there is no need to have one type of document for each database
-/// implementation or have a factory create new documents.
-final class NewDocumentDelegate extends DocumentDelegate {
-  NewDocumentDelegate([String? id, this.encodedProperties])
-    : id = id ?? createUuid();
-
-  NewDocumentDelegate.mutableCopy(NewDocumentDelegate delegate)
-    : id = delegate.id,
-      encodedProperties = delegate.encodedProperties;
-
-  @override
-  final String id;
-
-  @override
-  String? get revisionId => null;
-
-  @override
-  int get sequence => 0;
-
-  @override
-  int get timestamp => 0;
-
-  @override
-  Data? encodedProperties;
-
-  @override
-  MRoot createMRoot(DelegateDocument document, {required bool isMutable}) {
-    assert(isMutable);
-
-    if (encodedProperties case final properties?) {
-      // Usually a new document doesn't have properties, unless it is being
-      // used to insert a document that was created remotely (meaning another
-      // isolate or even process).
-      return MRoot.fromContext(
-        DocumentMContext(
-          document,
-          data: Doc.fromResultData(properties, FLTrust.trusted),
-        ),
-        isMutable: isMutable,
-      );
-    }
-
-    return MRoot.fromNative(
-      MutableDictionary(),
-      context: DocumentMContext(document),
-      isMutable: isMutable,
-    );
-  }
-
-  @override
-  DocumentDelegate toMutable() => NewDocumentDelegate.mutableCopy(this);
-}
-
-/// The context for [MCollection]s within a [DelegateDocument].
-final class DocumentMContext implements DatabaseMContext {
-  DocumentMContext(this.document, {this.data});
-
-  /// The [DelegateDocument] to which [MCollection]s with this context belong
-  /// to.
-  final DelegateDocument document;
-
-  @override
-  final Object? data;
-
-  @override
-  DictKeys get dictKeys =>
-      (_dictKeys ??= database?.dictKeys) ?? const UnoptimizingDictKeys();
-  DictKeys? _dictKeys;
-
-  @override
-  SharedKeysTable get sharedKeysTable =>
-      (_sharedKeysTable ??= database?.sharedKeysTable) ??
-      const NoopSharedKeysTable();
-  SharedKeysTable? _sharedKeysTable;
-
-  @override
-  final sharedStringsTable = SharedStringsTable();
-
-  @override
-  DatabaseBase? get database => document.database;
 }
 
 final class DelegateDocument with IterableMixin<String> implements Document {
@@ -223,26 +154,16 @@ final class DelegateDocument with IterableMixin<String> implements Document {
     }
   }
 
-  void setEncodedProperties(Data value) {
+  void setEncodedProperties(Object value) {
     delegate.encodedProperties = value;
     _setupProperties();
   }
 
-  FutureOr<Data> encodeProperties({bool saveExternalData = false}) {
-    final externalDataSaved = saveExternalData
-        ? _root.saveExternalData(database!)
-        : null;
-
-    return externalDataSaved.then(
-      (_) => FleeceEncoder.fleece.encodeWith((encoder) {
-        encoder.extraInfo = FleeceEncoderContext(
-          database: database,
-          encodeUnsavedBlobWithData: true,
-        );
-        _root.encodeTo(encoder);
-      }),
-    );
-  }
+  FutureOr<Object> encodeProperties({bool saveExternalData = false}) =>
+      delegate.encodeProperties(
+        saveExternalData: saveExternalData,
+        database: database,
+      );
 
   FutureOr<void> updateEncodedProperties() => encodeProperties(
     saveExternalData: true,
@@ -252,11 +173,8 @@ final class DelegateDocument with IterableMixin<String> implements Document {
   String get _typeName => 'Document';
 
   void _setupProperties() {
-    _root = delegate.createMRoot(this, isMutable: _isMutable);
-    _properties = _root.asNative! as Dictionary;
+    _properties = delegate.createProperties(this, isMutable: _isMutable);
   }
-
-  late MRoot _root;
 
   late Dictionary _properties;
 

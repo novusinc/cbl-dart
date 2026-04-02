@@ -91,8 +91,14 @@ abstract interface class DictionaryInterface implements DictionaryFragment {
 
 /// Provides readonly access to dictionary data.
 ///
+/// This class is intentionally not `final` so that platform-specific backends
+/// (e.g., the `cbl_web` package) can provide alternative property storage
+/// implementations. The concrete Fleece-backed implementation
+/// ([DictionaryImpl]) remains `final`. Custom subclasses should be in backend
+/// packages, not in application code.
+///
 /// {@category Document}
-abstract final class Dictionary
+abstract class Dictionary
     implements DictionaryInterface, Iterable<String> {
   /// Returns a mutable copy of this dictionary.
   MutableDictionary toMutable();
@@ -162,8 +168,12 @@ abstract interface class MutableDictionaryInterface
 
 /// Provides access to dictionary data.
 ///
+/// This class is intentionally not `final` for the same reason as [Dictionary]:
+/// platform backends can subclass it to provide alternative property storage.
+/// See [Dictionary] for details.
+///
 /// {@category Document}
-abstract final class MutableDictionary
+abstract class MutableDictionary
     implements Dictionary, MutableDictionaryInterface {
   /// Creates a [MutableDictionary], optionally initialized with [data].
   ///

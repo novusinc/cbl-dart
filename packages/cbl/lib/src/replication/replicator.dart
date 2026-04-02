@@ -3,13 +3,13 @@ import 'dart:async';
 import '../database/collection.dart';
 import '../database/database.dart';
 import '../document/document.dart';
+import '../support/backend.dart';
 import '../support/listener_token.dart';
 import '../support/resource.dart';
 import '../support/streams.dart';
 import 'configuration.dart';
 import 'document_replication.dart';
 import 'ffi_replicator.dart';
-import 'proxy_replicator.dart';
 import 'replicator_change.dart';
 import 'tls_identity.dart';
 
@@ -298,7 +298,7 @@ abstract interface class SyncReplicator implements Replicator {
 abstract interface class AsyncReplicator implements Replicator {
   /// {@macro cbl.Replicator.createAsync}
   static Future<AsyncReplicator> create(ReplicatorConfiguration config) =>
-      ProxyReplicator.create(config);
+      CblBackend.asyncReplicator.create(config);
 
   @override
   Future<ReplicatorStatus> get status;

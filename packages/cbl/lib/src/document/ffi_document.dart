@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:ffi';
 
 import '../bindings.dart';
+import '../database/database_base.dart';
 import '../fleece/containers.dart' as fl;
 import '../fleece/containers.dart';
 import '../fleece/encoder.dart';
 import '../fleece/integration/integration.dart';
 import '../support/native_object.dart';
+import 'common.dart';
+import 'dictionary.dart';
 import 'document.dart';
 
 final class FfiDocumentDelegate implements DocumentDelegate, Finalizable {
@@ -27,6 +31,8 @@ final class FfiDocumentDelegate implements DocumentDelegate, Finalizable {
 
   final Pointer<CBLDocument> pointer;
 
+  late MRoot _root;
+
   @override
   String get id => DocumentBindings.id(pointer);
 
@@ -40,7 +46,7 @@ final class FfiDocumentDelegate implements DocumentDelegate, Finalizable {
   int get timestamp => DocumentBindings.timestamp(pointer);
 
   @override
-  Data? get encodedProperties =>
+  Object? get encodedProperties =>
       _encodedProperties ??= _readEncodedProperties();
   Data? _encodedProperties;
 
@@ -48,20 +54,49 @@ final class FfiDocumentDelegate implements DocumentDelegate, Finalizable {
       fl.Dict.fromPointer(DocumentBindings.properties(pointer));
 
   @override
-  set encodedProperties(Data? value) {
-    _writeEncodedProperties(value!);
-    _encodedProperties = value;
+  set encodedProperties(Object? value) {
+    _writeEncodedProperties(value! as Data);
+    _encodedProperties = value as Data;
   }
 
   @override
-  MRoot createMRoot(DelegateDocument document, {required bool isMutable}) =>
-      MRoot.fromContext(
-        DocumentMContext(
-          document,
-          data: Value.fromPointer(DocumentBindings.properties(pointer).cast()),
-        ),
-        isMutable: isMutable,
+  Dictionary createProperties(
+    DelegateDocument document, {
+    required bool isMutable,
+  }) {
+    _root = MRoot.fromContext(
+      DocumentMContext(
+        document,
+        data: Value.fromPointer(DocumentBindings.properties(pointer).cast()),
+      ),
+      isMutable: isMutable,
+    );
+    return _root.asNative! as Dictionary;
+  }
+
+  @override
+  FutureOr<Object> encodeProperties({
+    bool saveExternalData = false,
+    Object? database,
+  }) {
+    final db = database as DatabaseBase?;
+
+    Data encode() => FleeceEncoder.fleece.encodeWith((encoder) {
+      encoder.extraInfo = FleeceEncoderContext(
+        database: db,
+        encodeUnsavedBlobWithData: true,
       );
+      _root.encodeTo(encoder);
+    });
+
+    if (saveExternalData) {
+      final saved = _root.saveExternalData(db!);
+      if (saved is Future<void>) {
+        return saved.then((_) => encode());
+      }
+    }
+    return encode();
+  }
 
   Data _readEncodedProperties() => FleeceEncoder.fleece.encodeWith((encoder) {
     encoder.writeValue(DocumentBindings.properties(pointer).cast());

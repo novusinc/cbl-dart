@@ -101,8 +101,14 @@ abstract interface class ArrayInterface implements ArrayFragment {
 
 /// Provides readonly access to array data.
 ///
+/// This class is intentionally not `final` so that platform-specific backends
+/// (e.g., the `cbl_web` package) can provide alternative property storage
+/// implementations. The concrete Fleece-backed implementation ([ArrayImpl])
+/// remains `final`. Custom subclasses should be in backend packages, not in
+/// application code.
+///
 /// {@category Document}
-abstract final class Array implements ArrayInterface, Iterable<Object?> {
+abstract class Array implements ArrayInterface, Iterable<Object?> {
   /// Returns a mutable copy of this array.
   MutableArray toMutable();
 
@@ -293,8 +299,12 @@ abstract interface class MutableArrayInterface
 
 /// Provides access to array data.
 ///
+/// This class is intentionally not `final` for the same reason as [Array]:
+/// platform backends can subclass it to provide alternative property storage.
+/// See [Array] for details.
+///
 /// {@category Document}
-abstract final class MutableArray implements Array, MutableArrayInterface {
+abstract class MutableArray implements Array, MutableArrayInterface {
   /// Creates a [MutableArray], optionally initialized with [data].
   ///
   /// {@template cbl.MutableArray.allowedValueTypes}

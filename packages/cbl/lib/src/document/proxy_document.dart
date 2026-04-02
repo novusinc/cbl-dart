@@ -1,9 +1,15 @@
+import 'dart:async';
+
 import '../bindings.dart';
+import '../database/database_base.dart';
 import '../database/proxy_database.dart';
 import '../fleece/containers.dart';
+import '../fleece/encoder.dart';
 import '../fleece/integration/root.dart';
 import '../service/cbl_service_api.dart';
 import '../service/proxy_object.dart';
+import 'common.dart';
+import 'dictionary.dart';
 import 'document.dart';
 
 final class ProxyDocumentDelegate
@@ -18,7 +24,7 @@ final class ProxyDocumentDelegate
        _revisionId = state.revisionId,
        _sequence = state.sequence,
        _timestamp = state.timestamp,
-       encodedProperties = state.properties?.encodedValue,
+       _encodedData = state.properties?.encodedValue,
        _propertiesDict = state.properties?.value.asDict {
     if (bindToProxiedDocument) {
       _bindToProxiedDocument(database!, state);
@@ -30,12 +36,14 @@ final class ProxyDocumentDelegate
       _revisionId = delegate.revisionId,
       _sequence = delegate.sequence,
       _timestamp = delegate.timestamp,
-      encodedProperties = delegate.encodedProperties,
+      _encodedData = delegate.encodedProperties as Data?,
       _propertiesDict = delegate is ProxyDocumentDelegate
           ? delegate._propertiesDict
           : null;
 
   ProxyDocumentDelegate? _source;
+
+  late MRoot _root;
 
   @override
   final String id;
@@ -52,27 +60,60 @@ final class ProxyDocumentDelegate
   int get timestamp => _timestamp;
   int _timestamp;
 
+  Data? _encodedData;
+
   @override
-  Data? encodedProperties;
+  Object? get encodedProperties => _encodedData;
+
+  @override
+  set encodedProperties(Object? value) => _encodedData = value as Data?;
 
   final Dict? _propertiesDict;
 
   @override
-  MRoot createMRoot(DelegateDocument document, {required bool isMutable}) {
+  Dictionary createProperties(
+    DelegateDocument document, {
+    required bool isMutable,
+  }) {
     if (_propertiesDict case final dict?) {
-      return MRoot.fromContext(
+      _root = MRoot.fromContext(
         DocumentMContext(document, data: Value.fromPointer(dict.pointer)),
         isMutable: isMutable,
       );
+    } else {
+      _root = MRoot.fromContext(
+        DocumentMContext(
+          document,
+          data: Doc.fromResultData(_encodedData!, FLTrust.trusted),
+        ),
+        isMutable: isMutable,
+      );
     }
+    return _root.asNative! as Dictionary;
+  }
 
-    return MRoot.fromContext(
-      DocumentMContext(
-        document,
-        data: Doc.fromResultData(encodedProperties!, FLTrust.trusted),
-      ),
-      isMutable: isMutable,
-    );
+  @override
+  FutureOr<Object> encodeProperties({
+    bool saveExternalData = false,
+    Object? database,
+  }) {
+    final db = database as DatabaseBase?;
+
+    Data encode() => FleeceEncoder.fleece.encodeWith((encoder) {
+      encoder.extraInfo = FleeceEncoderContext(
+        database: db,
+        encodeUnsavedBlobWithData: true,
+      );
+      _root.encodeTo(encoder);
+    });
+
+    if (saveExternalData) {
+      final saved = _root.saveExternalData(db!);
+      if (saved is Future<void>) {
+        return saved.then((_) => encode());
+      }
+    }
+    return encode();
   }
 
   @override
@@ -107,7 +148,7 @@ final class ProxyDocumentDelegate
     sequence: sequence,
     timestamp: timestamp,
     properties: withProperties
-        ? SendableValue.fromEncodedValue(encodedProperties!)
+        ? SendableValue.fromEncodedValue(_encodedData!)
         : null,
   );
 

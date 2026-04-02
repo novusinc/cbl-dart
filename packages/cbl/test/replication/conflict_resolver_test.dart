@@ -1,5 +1,6 @@
+import 'dart:async';
+
 import 'package:cbl/cbl.dart';
-import 'package:cbl/src/bindings.dart';
 import 'package:cbl/src/document/document.dart';
 import 'package:cbl/src/fleece/integration/integration.dart';
 import 'package:cbl/src/replication/conflict.dart';
@@ -21,15 +22,27 @@ class _TestDocumentDelegate implements DocumentDelegate {
   int get sequence => 0;
 
   @override
-  Data? encodedProperties;
+  Object? encodedProperties;
 
   @override
-  MRoot createMRoot(DelegateDocument document, {required bool isMutable}) =>
-      MRoot.fromNative(
-        MutableDictionary(),
-        context: DocumentMContext(document),
-        isMutable: isMutable,
-      );
+  Dictionary createProperties(
+    DelegateDocument document, {
+    required bool isMutable,
+  }) {
+    final root = MRoot.fromNative(
+      MutableDictionary(),
+      context: DocumentMContext(document),
+      isMutable: isMutable,
+    );
+    return root.asNative! as Dictionary;
+  }
+
+  @override
+  FutureOr<Object> encodeProperties({
+    bool saveExternalData = false,
+    Object? database,
+  }) =>
+      throw UnimplementedError();
 
   @override
   DocumentDelegate toMutable() => this;
