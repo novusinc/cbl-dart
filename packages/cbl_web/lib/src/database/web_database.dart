@@ -88,7 +88,7 @@ final class WebDatabase implements AsyncDatabase {
     // Try to open and immediately close the database.
     try {
       final db = await open(name);
-      db._jsDatabase.close();
+      await db.close(); // Properly unregisters from WebDatabaseRegistry.
       return true;
     } on DatabaseException catch (e) {
       if (e.code == DatabaseErrorCode.notFound ||
@@ -129,7 +129,7 @@ final class WebDatabase implements AsyncDatabase {
   @override
   Future<AsyncScope> get defaultScope async {
     _checkOpen();
-    return WebScope(Scope.defaultName, (name) => collection(name));
+    return WebScope(Scope.defaultName, collection, collections);
   }
 
   @override
@@ -167,7 +167,7 @@ final class WebDatabase implements AsyncDatabase {
     if (scope != Scope.defaultName) return null;
     try {
       final jsCol = _jsDatabase.getCollection(name.toJS, null);
-      final webScope = WebScope(scope, (n) => collection(n));
+      final webScope = WebScope(scope, collection, collections);
       return WebCollection(jsCol, name, webScope, this);
     } on Object catch (_) {
       return null;
@@ -342,6 +342,10 @@ final class WebDatabase implements AsyncDatabase {
       config ?? _config,
       _collectionIndexes,
     );
+    // Invalidate the old instance so callers can't accidentally use it after
+    // the JS handle has been handed off to the new WebDatabase.
+    _isClosed = true;
+    WebDatabaseRegistry.unregister(_name);
     WebDatabaseRegistry.register(db);
     return db;
   }

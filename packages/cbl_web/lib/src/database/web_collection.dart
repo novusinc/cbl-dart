@@ -27,6 +27,12 @@ final class WebCollection implements AsyncCollection {
   @override
   AsyncScope get scope => _scope;
 
+  /// The [WebDatabase] that owns this collection.
+  ///
+  /// Web-only — used by the replicator backend to look up the correct
+  /// database in [WebDatabaseRegistry].
+  WebDatabase get database => _database;
+
   @override
   Future<int> get count async {
     final jsCount = await _jsCollection.count.toDartSafe();

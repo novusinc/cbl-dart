@@ -79,12 +79,28 @@ Future<ListenerToken> createWebListenerToken<TJSEvent extends JSAny?,
 ///
 /// Same pattern as [createWebListenerToken] but returns a stream instead of
 /// a token.
+///
+/// Cleanup (JS listener removal) is wired to [StreamController.onCancel] so
+/// that cancelling a subscription reliably removes the underlying JS listener,
+/// regardless of whether the stream is explicitly closed.
 AsyncListenStream<TDartEvent>
     createWebListenStream<TJSEvent extends JSAny?, TDartEvent>({
   required JSChangeListenerToken Function(JSFunction callback) addJSListener,
   required TDartEvent Function(TJSEvent event) onEvent,
 }) {
-  final controller = StreamController<TDartEvent>();
+  // late allows the two closures (onCancel and jsCallback) to reference each
+  // other's values before they are assigned.
+  late final JSChangeListenerToken jsToken;
+  late final StreamController<TDartEvent> controller;
+
+  controller = StreamController<TDartEvent>(
+    onCancel: () async {
+      // Remove the JS listener as soon as the Dart subscriber cancels,
+      // preventing a permanent leak of JS-side memory and callbacks.
+      jsToken.remove();
+      await controller.close();
+    },
+  );
 
   final jsCallback = ((TJSEvent event) {
     if (!controller.isClosed) {
@@ -92,13 +108,7 @@ AsyncListenStream<TDartEvent>
     }
   }).toJS;
 
-  final jsToken = addJSListener(jsCallback);
+  jsToken = addJSListener(jsCallback);
 
-  return SimpleAsyncListenStream(
-    controller.stream,
-    () async {
-      jsToken.remove();
-      await controller.close();
-    },
-  );
+  return SimpleAsyncListenStream(controller.stream, () async {});
 }
