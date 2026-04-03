@@ -2,12 +2,17 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:cbl/cbl.dart';
-import 'package:cbl/cbl_backend.dart' show FragmentImpl, MutableFragmentImpl;
+import 'package:cbl/cbl_backend.dart'
+    show ArrayInterfaceMixin, MutableFragmentImpl;
 
 import 'map_dictionary.dart';
+import 'web_value_wrapper.dart';
 
 /// A pure-Dart [Array] implementation backed by a [List].
-class MapArray with IterableMixin<Object?> implements Array {
+///
+/// Uses [ArrayInterfaceMixin] for all typed getters, sharing the same
+/// type coercion logic as the native Fleece-backed implementation.
+class MapArray with IterableMixin<Object?>, ArrayInterfaceMixin implements Array {
   MapArray(List<Object?> data) : _data = List.unmodifiable(data);
 
   final List<Object?> _data;
@@ -15,102 +20,8 @@ class MapArray with IterableMixin<Object?> implements Array {
   @override
   int get length => _data.length;
 
-  void _checkIndex(int index) {
-    if (index < 0 || index >= _data.length) {
-      throw RangeError.index(index, this);
-    }
-  }
-
   @override
-  T? value<T extends Object>(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    if (v is T) return v;
-    return null;
-  }
-
-  @override
-  String? string(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    return v is String ? v : null;
-  }
-
-  @override
-  int integer(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    if (v is num) return v.toInt();
-    return 0;
-  }
-
-  @override
-  double float(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    if (v is num) return v.toDouble();
-    return 0.0;
-  }
-
-  @override
-  num? number(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    return v is num ? v : null;
-  }
-
-  @override
-  bool boolean(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    if (v is bool) return v;
-    if (v is num) return v.toInt() != 0;
-    return false;
-  }
-
-  @override
-  DateTime? date(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    if (v is String) return DateTime.tryParse(v);
-    if (v is DateTime) return v;
-    return null;
-  }
-
-  @override
-  Blob? blob(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    if (v is Blob) return v;
-    return null;
-  }
-
-  @override
-  Array? array(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    if (v is Array) return v;
-    if (v is List<Object?>) return MapArray(v);
-    return null;
-  }
-
-  @override
-  Dictionary? dictionary(int index) {
-    _checkIndex(index);
-    final v = _data[index];
-    if (v is Dictionary) return v;
-    if (v is Map<String, Object?>) return MapDictionary(v);
-    return null;
-  }
-
-  @override
-  List<Object?> toPlainList() => _data.map(_toPlainObject).toList();
-
-  @override
-  Fragment operator [](int index) {
-    _checkIndex(index);
-    return FragmentImpl.fromArray(this, index: index);
-  }
+  Object? cblValue(int index) => wrapWebValue(_data[index]);
 
   @override
   MutableArray toMutable() => MapMutableArray(List.of(_data));
@@ -140,6 +51,14 @@ class MapMutableArray extends MapArray implements MutableArray {
       super(data);
 
   final List<Object?> _mutableData;
+
+  void _checkIndex(int index) {
+    if (index < 0 || index >= _mutableData.length) {
+      throw RangeError.index(index, this);
+    }
+  }
+
+  // === Set ===
 
   @override
   void setValue(Object? value, {required int at}) {
@@ -176,8 +95,10 @@ class MapMutableArray extends MapArray implements MutableArray {
   void setDictionary(Dictionary? value, {required int at}) =>
       setValue(value, at: at);
 
+  // === Add ===
+
   @override
-  void addValue(Object? value) => _mutableData.add(value);
+  void addValue(Object? value) => _mutableData.add(_convertValue(value));
 
   @override
   void addString(String? value) => addValue(value);
@@ -206,12 +127,14 @@ class MapMutableArray extends MapArray implements MutableArray {
   @override
   void addDictionary(Dictionary? value) => addValue(value);
 
+  // === Insert ===
+
   @override
   void insertValue(Object? value, {required int at}) {
     if (at < 0 || at > _mutableData.length) {
       throw RangeError.index(at, this, 'at');
     }
-    _mutableData.insert(at, value);
+    _mutableData.insert(at, _convertValue(value));
   }
 
   @override
@@ -250,6 +173,8 @@ class MapMutableArray extends MapArray implements MutableArray {
   void insertDictionary(Dictionary? value, {required int at}) =>
       insertValue(value, at: at);
 
+  // === Replace / Remove ===
+
   @override
   void setData(Iterable<Object?> data) {
     _mutableData
@@ -265,6 +190,9 @@ class MapMutableArray extends MapArray implements MutableArray {
     _mutableData.removeAt(index);
   }
 
+  // === Mutable container access ===
+
+  /// Lazily promotes raw Lists and immutable Arrays to [MutableArray].
   @override
   MutableArray? array(int index) {
     _checkIndex(index);
@@ -283,6 +211,7 @@ class MapMutableArray extends MapArray implements MutableArray {
     return null;
   }
 
+  /// Lazily promotes raw Maps and immutable Dictionaries.
   @override
   MutableDictionary? dictionary(int index) {
     _checkIndex(index);
@@ -313,18 +242,6 @@ class MapMutableArray extends MapArray implements MutableArray {
 
 // === Helpers ===
 
-Object? _toPlainObject(Object? value) {
-  if (value is Dictionary) return value.toPlainMap();
-  if (value is Array) return value.toPlainList();
-  if (value is Map<String, Object?>) {
-    return value.map((k, v) => MapEntry(k, _toPlainObject(v)));
-  }
-  if (value is List<Object?>) return value.map(_toPlainObject).toList();
-  return value;
-}
-
-/// Converts values that need special serialization (e.g., DateTime → ISO8601).
-/// Matches the conversion applied in MapMutableDictionary.
 Object? _convertValue(Object? value) {
   if (value is DateTime) return value.toIso8601String();
   return value;

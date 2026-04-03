@@ -112,7 +112,125 @@ abstract class Result
   String toJson();
 }
 
-final class ResultImpl with IterableMixin<String> implements Result {
+/// Mixin that provides all typed Result getters by dispatching to an
+/// internal [ArrayInterface] (for index access) and [DictionaryInterface]
+/// (for name access). Both native and web Result classes can use this.
+mixin ResultInterfaceMixin implements Result {
+  /// The array backing index-based access.
+  ArrayInterface get resultArray;
+
+  /// The dictionary backing name-based access.
+  DictionaryInterface get resultDictionary;
+
+  void _checkNameOrIndex(Object? nameOrIndex) {
+    if (!(nameOrIndex is int || nameOrIndex is String)) {
+      throw ArgumentError.value(
+        nameOrIndex,
+        'nameOrIndex',
+        'must be a String or int',
+      );
+    }
+  }
+
+  @override
+  T? value<T extends Object>(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray.value(nameOrIndex);
+    return resultDictionary.value(nameOrIndex as String);
+  }
+
+  @override
+  String? string(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray.string(nameOrIndex);
+    return resultDictionary.string(nameOrIndex as String);
+  }
+
+  @override
+  int integer(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray.integer(nameOrIndex);
+    return resultDictionary.integer(nameOrIndex as String);
+  }
+
+  @override
+  double float(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray.float(nameOrIndex);
+    return resultDictionary.float(nameOrIndex as String);
+  }
+
+  @override
+  num? number(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray.number(nameOrIndex);
+    return resultDictionary.number(nameOrIndex as String);
+  }
+
+  @override
+  bool boolean(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray.boolean(nameOrIndex);
+    return resultDictionary.boolean(nameOrIndex as String);
+  }
+
+  @override
+  DateTime? date(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray.date(nameOrIndex);
+    return resultDictionary.date(nameOrIndex as String);
+  }
+
+  @override
+  Blob? blob(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray.blob(nameOrIndex);
+    return resultDictionary.blob(nameOrIndex as String);
+  }
+
+  @override
+  Array? array(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray.array(nameOrIndex);
+    return resultDictionary.array(nameOrIndex as String);
+  }
+
+  @override
+  Dictionary? dictionary(Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) {
+      return resultArray.dictionary(nameOrIndex);
+    }
+    return resultDictionary.dictionary(nameOrIndex as String);
+  }
+
+  @override
+  // ignore: avoid_renaming_method_parameters
+  bool contains(Object? nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) {
+      return nameOrIndex >= 0 && nameOrIndex < length;
+    }
+    return keys.contains(nameOrIndex);
+  }
+
+  @override
+  Fragment operator [](Object nameOrIndex) {
+    _checkNameOrIndex(nameOrIndex);
+    if (nameOrIndex is int) return resultArray[nameOrIndex];
+    return resultDictionary[nameOrIndex as String];
+  }
+
+  @override
+  List<Object?> toPlainList() => resultArray.toPlainList();
+
+  @override
+  Map<String, Object?> toPlainMap() => resultDictionary.toPlainMap();
+}
+
+final class ResultImpl
+    with IterableMixin<String>, ResultInterfaceMixin
+    implements Result {
   /// Creates a result from a fleece [array] of the column values.
   ///
   /// The [context] can be shared with other [Result]s, if it is guaranteed that
@@ -131,128 +249,22 @@ final class ResultImpl with IterableMixin<String> implements Result {
   late final ArrayImpl _array = _createArray();
   late final DictionaryImpl _dictionary = _createDictionary();
 
+  @override
+  ArrayInterface get resultArray => _array;
+
+  @override
+  DictionaryInterface get resultDictionary => _dictionary;
+
   Dictionary get asDictionary => _dictionary;
+
+  @override
+  int get length => _columnNames.length;
 
   @override
   Iterator<String> get iterator => _columnNames.iterator;
 
   @override
   List<String> get keys => _columnNames;
-
-  @override
-  T? value<T extends Object>(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.value(nameOrIndex);
-    }
-    return _dictionary.value(nameOrIndex as String);
-  }
-
-  @override
-  String? string(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.string(nameOrIndex);
-    }
-    return _dictionary.string(nameOrIndex as String);
-  }
-
-  @override
-  int integer(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.integer(nameOrIndex);
-    }
-    return _dictionary.integer(nameOrIndex as String);
-  }
-
-  @override
-  double float(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.float(nameOrIndex);
-    }
-    return _dictionary.float(nameOrIndex as String);
-  }
-
-  @override
-  num? number(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.number(nameOrIndex);
-    }
-    return _dictionary.number(nameOrIndex as String);
-  }
-
-  @override
-  bool boolean(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.boolean(nameOrIndex);
-    }
-    return _dictionary.boolean(nameOrIndex as String);
-  }
-
-  @override
-  DateTime? date(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.date(nameOrIndex);
-    }
-    return _dictionary.date(nameOrIndex as String);
-  }
-
-  @override
-  Blob? blob(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.blob(nameOrIndex);
-    }
-    return _dictionary.blob(nameOrIndex as String);
-  }
-
-  @override
-  Array? array(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.array(nameOrIndex);
-    }
-    return _dictionary.array(nameOrIndex as String);
-  }
-
-  @override
-  Dictionary? dictionary(Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array.dictionary(nameOrIndex);
-    }
-    return _dictionary.dictionary(nameOrIndex as String);
-  }
-
-  @override
-  // ignore: avoid_renaming_method_parameters
-  bool contains(Object? nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return nameOrIndex >= 0 && nameOrIndex < _columnNames.length;
-    }
-    return _columnNames.contains(nameOrIndex);
-  }
-
-  @override
-  Fragment operator [](Object nameOrIndex) {
-    _checkNameOrIndex(nameOrIndex);
-    if (nameOrIndex is int) {
-      return _array[nameOrIndex];
-    }
-    return _dictionary[nameOrIndex as String];
-  }
-
-  @override
-  List<Object?> toPlainList() => _array.toPlainList();
-
-  @override
-  Map<String, Object?> toPlainMap() => _dictionary.toPlainMap();
 
   @override
   String toJson() =>
@@ -277,16 +289,6 @@ final class ResultImpl with IterableMixin<String> implements Result {
       dictionary.setValue(_array.value(i), key: _columnNames[i]);
     }
     return dictionary;
-  }
-
-  void _checkNameOrIndex(Object? nameOrIndex) {
-    if (!(nameOrIndex is int || nameOrIndex is String)) {
-      throw ArgumentError.value(
-        nameOrIndex,
-        'nameOrIndex',
-        'must be a String or int',
-      );
-    }
   }
 
   @override

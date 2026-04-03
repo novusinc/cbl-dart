@@ -187,22 +187,20 @@ abstract class MutableDictionary
   }
 }
 
-final class DictionaryImpl
-    with IterableMixin<String>
-    implements Dictionary, MCollectionWrapper, FleeceEncodable, CblConversions {
-  DictionaryImpl(this._dict);
-
-  final MDict _dict;
-
-  @override
-  int get length => _dict.length;
-
-  @override
-  List<String> get keys => toList();
+/// Mixin that provides all typed dictionary getters via a single abstract
+/// [cblValue] method. Parallel to [ArrayInterfaceMixin].
+///
+/// Implementations provide [cblValue] to return the raw value for a key.
+/// Nested containers (List, Map) must be wrapped into [Array]/[Dictionary]
+/// before returning — the native backend does this via `asNative()`, web
+/// backends use a wrapping utility.
+mixin DictionaryInterfaceMixin implements DictionaryInterface {
+  /// Returns the value for [key], with nested containers wrapped.
+  Object? cblValue(String key);
 
   @pragma('vm:prefer-inline')
   T? _getAs<T>(String key, {bool coerceNull = false}) =>
-      coerceObject(_dict.get(key)?.asNative(_dict), coerceNull: coerceNull);
+      coerceObject(cblValue(key), coerceNull: coerceNull);
 
   @pragma('vm:prefer-inline')
   T _getAsWithDefault<T>(String key, T defaultValue) =>
@@ -239,16 +237,84 @@ final class DictionaryImpl
   Dictionary? dictionary(String key) => _getAs(key);
 
   @override
-  Map<String, Object?> toPlainMap() => {
-    for (final entry in _dict.iterable)
-      entry.key: CblConversions.convertToPlainObject(
-        entry.value.asNative(_dict),
-      ),
-  };
-
-  @override
   Fragment operator [](String key) =>
       FragmentImpl.fromDictionary(this, key: key);
+
+  @override
+  Map<String, Object?> toPlainMap() => {
+    for (final key in keys)
+      key: CblConversions.convertToPlainObject(cblValue(key)),
+  };
+}
+
+/// Mixin that provides all typed dictionary setters via the abstract
+/// [setValue] method. All typed setters delegate to [setValue].
+mixin MutableDictionaryInterfaceMixin
+    on DictionaryInterfaceMixin
+    implements MutableDictionaryInterface {
+  @override
+  void setString(String? value, {required String key}) =>
+      setValue(value, key: key);
+
+  @override
+  void setInteger(int value, {required String key}) =>
+      setValue(value, key: key);
+
+  @override
+  void setFloat(double value, {required String key}) =>
+      setValue(value, key: key);
+
+  @override
+  void setNumber(num? value, {required String key}) =>
+      setValue(value, key: key);
+
+  @override
+  void setBoolean(bool value, {required String key}) =>
+      setValue(value, key: key);
+
+  @override
+  void setDate(DateTime? value, {required String key}) =>
+      setValue(value, key: key);
+
+  @override
+  void setBlob(Blob? value, {required String key}) =>
+      setValue(value, key: key);
+
+  @override
+  void setArray(Array? value, {required String key}) =>
+      setValue(value, key: key);
+
+  @override
+  void setDictionary(Dictionary? value, {required String key}) =>
+      setValue(value, key: key);
+
+  @override
+  MutableArray? array(String key) => super.array(key) as MutableArray?;
+
+  @override
+  MutableDictionary? dictionary(String key) =>
+      super.dictionary(key) as MutableDictionary?;
+
+  @override
+  MutableFragment operator [](String key) =>
+      MutableFragmentImpl.fromDictionary(this, key: key);
+}
+
+final class DictionaryImpl
+    with IterableMixin<String>, DictionaryInterfaceMixin
+    implements Dictionary, MCollectionWrapper, FleeceEncodable, CblConversions {
+  DictionaryImpl(this._dict);
+
+  final MDict _dict;
+
+  @override
+  int get length => _dict.length;
+
+  @override
+  List<String> get keys => toList();
+
+  @override
+  Object? cblValue(String key) => _dict.get(key)?.asNative(_dict);
 
   @override
   MutableDictionary toMutable() =>
@@ -306,6 +372,7 @@ final class DictionaryImpl
 }
 
 final class MutableDictionaryImpl extends DictionaryImpl
+    with MutableDictionaryInterfaceMixin
     implements MutableDictionary {
   MutableDictionaryImpl(super._dict);
 
@@ -319,43 +386,6 @@ final class MutableDictionaryImpl extends DictionaryImpl
   }
 
   @override
-  void setString(String? value, {required String key}) =>
-      setValue(value, key: key);
-
-  @override
-  void setInteger(int value, {required String key}) =>
-      setValue(value, key: key);
-
-  @override
-  void setFloat(double value, {required String key}) =>
-      setValue(value, key: key);
-
-  @override
-  void setNumber(num? value, {required String key}) =>
-      setValue(value, key: key);
-
-  @override
-  void setBoolean(bool value, {required String key}) =>
-      setValue(value, key: key);
-
-  @override
-  void setDate(DateTime? value, {required String key}) =>
-      setValue(value, key: key);
-
-  @override
-  void setBlob(Blob? value, {required String key}) => setValue(value, key: key);
-
-  @override
-  void setArray(Array? value, {required String key}) =>
-      setValue(value, key: key);
-
-  @override
-  void setDictionary(Dictionary? value, {required String key}) =>
-      setValue(value, key: key);
-
-  // === Replace ===============================================================
-
-  @override
   void setData(Map<String, Object?> data) {
     _dict.clear();
     for (final entry in data.entries) {
@@ -363,36 +393,13 @@ final class MutableDictionaryImpl extends DictionaryImpl
     }
   }
 
-  // === Remove ================================================================
-
   @override
   void removeValue(String key) => _dict.remove(key);
 
-  // === Mutable containers ====================================================
-
-  @override
-  MutableArray? array(String key) => super.array(key) as MutableArray?;
-
-  @override
-  MutableDictionary? dictionary(String key) =>
-      super.dictionary(key) as MutableDictionary?;
-
-  // === MutableArrayFragment ==================================================
-
-  @override
-  MutableFragment operator [](String key) =>
-      MutableFragmentImpl.fromDictionary(this, key: key);
-
-  // === Dictionary ============================================================
-
   @override
   MutableDictionary toMutable() =>
-      // We make a deep copy of this dictionary, to allow the result to be used
-      // with a different document and prevent modifications of this dictionary
-      // or the result affect each other.
+      // Deep copy to prevent cross-document mutation.
       MutableDictionary(toPlainMap());
-
-  // === CblConversions ========================================================
 
   @override
   Object? toCblObject() => this;
