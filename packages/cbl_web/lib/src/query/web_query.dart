@@ -124,6 +124,12 @@ final class WebQuery implements AsyncQuery {
           controller.addError(e);
         }
         _executing = false;
+        // A pending re-execution must still fire even after an error so that
+        // the live query stream doesn't stall permanently on transient failures.
+        if (_pendingReExecution) {
+          _pendingReExecution = false;
+          _reExecuteAndEmit(controller);
+        }
       },
     );
   }
@@ -134,9 +140,15 @@ final class WebQuery implements AsyncQuery {
   ) async {
     _checkOpen();
     final controller = StreamController<QueryChange>();
-    final jsToken = _jsQuery.addChangeListener(
-      _createChangeCallback(controller),
-    );
+    final JSChangeListenerToken jsToken;
+    try {
+      jsToken = _jsQuery.addChangeListener(
+        _createChangeCallback(controller),
+      );
+    } on Object {
+      await controller.close();
+      rethrow;
+    }
     final subscription = controller.stream.listen(listener);
     return WebListenerToken.fromJSToken(subscription, jsToken);
   }

@@ -97,7 +97,11 @@ AsyncListenStream<TDartEvent>
     onCancel: () async {
       // Remove the JS listener as soon as the Dart subscriber cancels,
       // preventing a permanent leak of JS-side memory and callbacks.
-      jsToken.remove();
+      try {
+        jsToken.remove();
+      } on Object catch (_) {
+        // Ignore — the JS side may already have cleaned up.
+      }
       await controller.close();
     },
   );

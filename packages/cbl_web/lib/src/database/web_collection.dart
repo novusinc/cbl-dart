@@ -33,9 +33,23 @@ final class WebCollection implements AsyncCollection {
   /// database in [WebDatabaseRegistry].
   WebDatabase get database => _database;
 
+  /// Returns [_jsCollection] after verifying the parent database is still open.
+  ///
+  /// All JS calls go through this getter so the closed-database check is
+  /// enforced at a single point rather than repeated in every method.
+  JSCollection get _col {
+    if (_database.isClosed) {
+      throw DatabaseException(
+        'The database for collection "$_name" has been closed.',
+        DatabaseErrorCode.notOpen,
+      );
+    }
+    return _jsCollection;
+  }
+
   @override
   Future<int> get count async {
-    final jsCount = await _jsCollection.count.toDartSafe();
+    final jsCount = await _col.count.toDartSafe();
     return jsCount.toDartInt;
   }
 
@@ -44,7 +58,7 @@ final class WebCollection implements AsyncCollection {
   @override
   Future<Document?> document(String id) async {
     try {
-      final jsDoc = await _jsCollection.get(id.toJS).toDartSafe();
+      final jsDoc = await _col.get(id.toJS).toDartSafe();
       if (jsDoc == null) return null;
       return jsDocumentToDart(jsDoc);
     } on DatabaseException catch (e) {
@@ -72,7 +86,7 @@ final class WebCollection implements AsyncCollection {
     ConcurrencyControl concurrencyControl = ConcurrencyControl.lastWriteWins,
   ]) async {
     final jsDoc = documentToJS(document);
-    await _jsCollection.save(jsDoc).toDartSafe();
+    await _col.save(jsDoc).toDartSafe();
   }
 
   @override
@@ -103,7 +117,7 @@ final class WebCollection implements AsyncCollection {
         }).toJS;
 
     try {
-      await _jsCollection.save(jsDoc, jsHandler).toDartSafe();
+      await _col.save(jsDoc, jsHandler).toDartSafe();
       return true;
     } on DatabaseException catch (e) {
       if (e.code == DatabaseErrorCode.conflict) {
@@ -130,7 +144,7 @@ final class WebCollection implements AsyncCollection {
     ConcurrencyControl concurrencyControl = ConcurrencyControl.lastWriteWins,
   ]) async {
     final jsDoc = documentToJS(document);
-    await _jsCollection.delete(jsDoc).toDartSafe();
+    await _col.delete(jsDoc).toDartSafe();
   }
 
   @override
@@ -151,14 +165,14 @@ final class WebCollection implements AsyncCollection {
 
   @override
   Future<void> purgeDocumentById(String id) async {
-    await _jsCollection.purge(JSDocID(id.toJS)).toDartSafe();
+    await _col.purge(JSDocID(id.toJS)).toDartSafe();
   }
 
   // === Document expiration ==================================================
 
   @override
   Future<void> setDocumentExpiration(String id, DateTime? expiration) async {
-    final jsDoc = await _jsCollection.get(id.toJS).toDartSafe();
+    final jsDoc = await _col.get(id.toJS).toDartSafe();
     if (jsDoc == null) {
       throw DatabaseException(
         'Document not found: $id',
@@ -166,19 +180,16 @@ final class WebCollection implements AsyncCollection {
       );
     }
     final jsExpiration = expiration?.millisecondsSinceEpoch.toJS;
-    await _jsCollection
-        .setDocumentExpiration(jsDoc, jsExpiration)
-        .toDartSafe();
+    await _col.setDocumentExpiration(jsDoc, jsExpiration).toDartSafe();
   }
 
   @override
   Future<DateTime?> getDocumentExpiration(String id) async {
-    final jsDoc = await _jsCollection.get(id.toJS).toDartSafe();
+    final jsDoc = await _col.get(id.toJS).toDartSafe();
     if (jsDoc == null) {
       return null;
     }
-    final result =
-        await _jsCollection.getDocumentExpiration(jsDoc).toDartSafe();
+    final result = await _col.getDocumentExpiration(jsDoc).toDartSafe();
     if (result == null) {
       return null;
     }
@@ -194,7 +205,7 @@ final class WebCollection implements AsyncCollection {
 
   @override
   Future<List<String>> get indexes async {
-    final jsIndexes = await _jsCollection.indexes.toDartSafe();
+    final jsIndexes = await _col.indexes.toDartSafe();
     return jsIndexes.toDart.map((e) => (e as JSString).toDart).toList();
   }
 
@@ -213,7 +224,7 @@ final class WebCollection implements AsyncCollection {
 
   @override
   Future<void> deleteIndex(String name) async {
-    await _jsCollection.deleteIndex(name.toJS).toDartSafe();
+    await _col.deleteIndex(name.toJS).toDartSafe();
   }
 
   // === Change listeners =====================================================
@@ -234,7 +245,7 @@ final class WebCollection implements AsyncCollection {
     CollectionChangeListener listener,
   ) =>
       createWebListenerToken<JSCollectionChangeEvent, CollectionChange>(
-        addJSListener: _jsCollection.addChangeListener,
+        addJSListener: _col.addChangeListener,
         onEvent: _convertCollectionEvent,
         listener: listener,
       );
@@ -246,7 +257,7 @@ final class WebCollection implements AsyncCollection {
   ) =>
       createWebListenerToken<JSDocumentChangeEvent, DocumentChange>(
         addJSListener: (cb) =>
-            _jsCollection.addDocumentChangeListener(JSDocID(id.toJS), cb),
+            _col.addDocumentChangeListener(JSDocID(id.toJS), cb),
         onEvent: _convertDocumentEvent,
         listener: listener,
       );
@@ -261,7 +272,7 @@ final class WebCollection implements AsyncCollection {
   @override
   AsyncListenStream<CollectionChange> changes() =>
       createWebListenStream<JSCollectionChangeEvent, CollectionChange>(
-        addJSListener: _jsCollection.addChangeListener,
+        addJSListener: _col.addChangeListener,
         onEvent: _convertCollectionEvent,
       );
 
@@ -269,7 +280,7 @@ final class WebCollection implements AsyncCollection {
   AsyncListenStream<DocumentChange> documentChanges(String id) =>
       createWebListenStream<JSDocumentChangeEvent, DocumentChange>(
         addJSListener: (cb) =>
-            _jsCollection.addDocumentChangeListener(JSDocID(id.toJS), cb),
+            _col.addDocumentChangeListener(JSDocID(id.toJS), cb),
         onEvent: _convertDocumentEvent,
       );
 
@@ -280,14 +291,14 @@ final class WebCollection implements AsyncCollection {
   /// Web-only — not available in the [AsyncCollection] interface.
   Future<void> purgeMultiple(List<String> ids) async {
     final jsIds = ids.map((id) => id.toJS).toList().toJS;
-    await _jsCollection.purgeMultiple(jsIds).toDartSafe();
+    await _col.purgeMultiple(jsIds).toDartSafe();
   }
 
   /// Returns all document IDs in this collection.
   ///
   /// Web-only — not available in the [AsyncCollection] interface.
   Future<List<String>> documentIDs() async {
-    final jsIds = await _jsCollection.documentIDs().toDartSafe();
+    final jsIds = await _col.documentIDs().toDartSafe();
     return jsIds.toDart.map((e) => e.toDart).toList();
   }
 
@@ -295,7 +306,7 @@ final class WebCollection implements AsyncCollection {
   ///
   /// Web-only — not available in the [AsyncCollection] interface.
   Future<List<String>> deletedDocumentIDs() async {
-    final jsIds = await _jsCollection.deletedDocumentIDs().toDartSafe();
+    final jsIds = await _col.deletedDocumentIDs().toDartSafe();
     return jsIds.toDart.map((e) => e.toDart).toList();
   }
 
@@ -309,6 +320,6 @@ final class WebCollection implements AsyncCollection {
     final jsCallback = ((JSDocument jsDoc) {
       callback(jsDocumentToDart(jsDoc));
     }).toJS;
-    await _jsCollection.eachDocument(jsCallback).toDartSafe();
+    await _col.eachDocument(jsCallback).toDartSafe();
   }
 }

@@ -190,7 +190,7 @@ final class WebReplicator implements AsyncReplicator {
 
     if (jsDocs != null) {
       for (final jsDoc in jsDocs) {
-        if (jsDoc != null) {
+        if (jsDoc != null && !jsDoc.isUndefined) {
           final docObj = jsDoc as JSObject;
           final id =
               (docObj.getProperty<JSAny?>('id'.toJS) as JSString?)?.toDart ??
