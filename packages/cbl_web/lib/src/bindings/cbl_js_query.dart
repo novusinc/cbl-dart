@@ -25,7 +25,7 @@ extension type JSQuery._(JSObject _) implements JSObject {
   external JSVoid removeChangeListener(JSChangeListenerToken token);
 
   /// The query explanation (optimization info). Property, not method.
-  external JSString get explanation;
+  external JSString? get explanation;
 
   /// Sets query parameters.
   external set parameters(JSObject? value);

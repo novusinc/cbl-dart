@@ -129,9 +129,9 @@ final class WebReplicator implements AsyncReplicator {
     _checkOpen();
     _ensureStatusController();
     _installCallbacks();
+    // ignore: cancel_subscriptions — ownership transferred to WebListenerToken.
     final subscription = _statusController!.stream.listen(listener);
     return WebListenerToken.fromCleanup(subscription, () {
-      subscription.cancel();
       if (!_statusController!.hasListener) {
         _jsReplicator.onStatusChange = null;
       }
@@ -145,9 +145,9 @@ final class WebReplicator implements AsyncReplicator {
     _checkOpen();
     _ensureDocController();
     _installCallbacks();
+    // ignore: cancel_subscriptions — ownership transferred to WebListenerToken.
     final subscription = _docController!.stream.listen(listener);
     return WebListenerToken.fromCleanup(subscription, () {
-      subscription.cancel();
       if (!_docController!.hasListener) {
         _jsReplicator.onDocuments = null;
       }

@@ -87,7 +87,7 @@ final class WebQuery implements AsyncQuery {
     _checkOpen();
     try {
       // CBL-JS uses a property `explanation`, not a method `explain()`.
-      return _jsQuery.explanation.toDart;
+      return _jsQuery.explanation?.toDart ?? '';
     } on Object catch (e) {
       throw convertJSError(e);
     }

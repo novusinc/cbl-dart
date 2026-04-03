@@ -39,8 +39,8 @@ class WebListenerToken extends AsyncListenerToken {
   @override
   Future<void> removeListener() async {
     super.removeListener();
-    _cleanup();
     await _subscription.cancel();
+    _cleanup();
   }
 }
 
