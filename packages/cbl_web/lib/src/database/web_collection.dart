@@ -85,6 +85,13 @@ final class WebCollection implements AsyncCollection {
     MutableDocument document, [
     ConcurrencyControl concurrencyControl = ConcurrencyControl.lastWriteWins,
   ]) async {
+    if (concurrencyControl == ConcurrencyControl.failOnConflict) {
+      throw UnsupportedError(
+        'ConcurrencyControl.failOnConflict is not supported on web. '
+        'CBL-JS does not expose a failOnConflict option for save(). '
+        'Use saveDocumentWithConflictHandler() instead.',
+      );
+    }
     final jsDoc = documentToJS(document);
     await _col.save(jsDoc).toDartSafe();
   }
@@ -143,6 +150,12 @@ final class WebCollection implements AsyncCollection {
     Document document, [
     ConcurrencyControl concurrencyControl = ConcurrencyControl.lastWriteWins,
   ]) async {
+    if (concurrencyControl == ConcurrencyControl.failOnConflict) {
+      throw UnsupportedError(
+        'ConcurrencyControl.failOnConflict is not supported on web. '
+        'CBL-JS does not expose a failOnConflict option for delete().',
+      );
+    }
     final jsDoc = documentToJS(document);
     await _col.delete(jsDoc).toDartSafe();
   }

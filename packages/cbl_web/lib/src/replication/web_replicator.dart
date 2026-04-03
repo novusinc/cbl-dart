@@ -236,15 +236,21 @@ final class WebReplicator implements AsyncReplicator {
   @override
   Future<Set<String>> pendingDocumentIdsInCollection(
     Collection collection,
-  ) async =>
-      {};
+  ) =>
+      throw UnsupportedError(
+        'pendingDocumentIdsInCollection() is not supported on web. '
+        'CBL-JS does not implement getPendingDocumentIDs().',
+      );
 
   @override
   Future<bool> isDocumentPendingInCollection(
     String documentId,
     Collection collection,
-  ) async =>
-      false;
+  ) =>
+      throw UnsupportedError(
+        'isDocumentPendingInCollection() is not supported on web. '
+        'CBL-JS does not implement isDocumentPending().',
+      );
 
   @override
   Future<void> close() async {
