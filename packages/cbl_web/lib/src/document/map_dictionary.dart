@@ -25,16 +25,30 @@ class MapDictionary with IterableMixin<String> implements Dictionary {
   T? value<T extends Object>(String key) => _coerce<T>(_data[key]);
 
   @override
-  String? string(String key) => _data[key] as String?;
+  String? string(String key) {
+    final v = _data[key];
+    return v is String ? v : null;
+  }
 
   @override
-  int integer(String key) => (_data[key] as num?)?.toInt() ?? 0;
+  int integer(String key) {
+    final v = _data[key];
+    if (v is num) return v.toInt();
+    return 0;
+  }
 
   @override
-  double float(String key) => (_data[key] as num?)?.toDouble() ?? 0.0;
+  double float(String key) {
+    final v = _data[key];
+    if (v is num) return v.toDouble();
+    return 0.0;
+  }
 
   @override
-  num? number(String key) => _data[key] as num?;
+  num? number(String key) {
+    final v = _data[key];
+    return v is num ? v : null;
+  }
 
   @override
   bool boolean(String key) {

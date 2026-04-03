@@ -16,16 +16,30 @@ class MapFragment implements Fragment {
   Object? get value => _value;
 
   @override
-  String? get string => _value as String?;
+  String? get string {
+    final v = _value;
+    return v is String ? v : null;
+  }
 
   @override
-  int get integer => (_value as num?)?.toInt() ?? 0;
+  int get integer {
+    final v = _value;
+    if (v is num) return v.toInt();
+    return 0;
+  }
 
   @override
-  double get float => (_value as num?)?.toDouble() ?? 0.0;
+  double get float {
+    final v = _value;
+    if (v is num) return v.toDouble();
+    return 0.0;
+  }
 
   @override
-  num? get number => _value as num?;
+  num? get number {
+    final v = _value;
+    return v is num ? v : null;
+  }
 
   @override
   bool get boolean {

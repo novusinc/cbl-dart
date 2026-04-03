@@ -32,25 +32,31 @@ class MapArray with IterableMixin<Object?> implements Array {
   @override
   String? string(int index) {
     _checkIndex(index);
-    return _data[index] as String?;
+    final v = _data[index];
+    return v is String ? v : null;
   }
 
   @override
   int integer(int index) {
     _checkIndex(index);
-    return (_data[index] as num?)?.toInt() ?? 0;
+    final v = _data[index];
+    if (v is num) return v.toInt();
+    return 0;
   }
 
   @override
   double float(int index) {
     _checkIndex(index);
-    return (_data[index] as num?)?.toDouble() ?? 0.0;
+    final v = _data[index];
+    if (v is num) return v.toDouble();
+    return 0.0;
   }
 
   @override
   num? number(int index) {
     _checkIndex(index);
-    return _data[index] as num?;
+    final v = _data[index];
+    return v is num ? v : null;
   }
 
   @override
