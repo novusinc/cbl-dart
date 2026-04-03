@@ -5,14 +5,15 @@ import 'cbl_js_base.dart';
 /// JS Query class binding.
 ///
 /// CBL-JS v1.0 API:
-/// - `execute()` returns Promise<Array<object>> (two overloads in TS)
-/// - `explanation` is a property (not a method)
-/// - `columnNames` provides result column names
+/// - `execute()` returns `Promise<T[]>`
+/// - `explanation` is a non-nullable getter property
+/// - `columnNames` is a readonly array
+/// - `parameterNames` is a `Set<string>` (not an array)
 /// - `parameters` is a get/set property
-/// - `parameterNames` lists declared parameter names
 /// - `interrupt()` cancels a running query
-/// - `addChangeListener()` for live queries
-/// - `registerUserFunction()` for custom N1QL functions
+/// - `addChangeListener()` for live queries; removal via `token.remove()`
+/// - `registerUserFunction()` is an instance method (also exported top-level
+///   as `RegisterUserFunction`)
 @JS()
 extension type JSQuery._(JSObject _) implements JSObject {
   /// Executes the query — returns array of result objects.
@@ -21,11 +22,8 @@ extension type JSQuery._(JSObject _) implements JSObject {
   /// Adds a change listener to the query.
   external JSChangeListenerToken addChangeListener(JSFunction callback);
 
-  /// Removes a change listener.
-  external JSVoid removeChangeListener(JSChangeListenerToken token);
-
-  /// The query explanation (optimization info). Property, not method.
-  external JSString? get explanation;
+  /// The query explanation (optimization info). Non-nullable property.
+  external JSString get explanation;
 
   /// Sets query parameters.
   external set parameters(JSObject? value);
@@ -36,18 +34,21 @@ extension type JSQuery._(JSObject _) implements JSObject {
   /// The column names of the query results.
   external JSArray<JSString>? get columnNames;
 
-  /// The declared parameter names.
-  external JSArray<JSString>? get parameterNames;
+  /// The declared parameter names as a JS `Set<string>`.
+  /// Use `jsArrayFrom` to iterate — do NOT call `.toDart` directly.
+  external JSObject? get parameterNames;
 
   /// Interrupts a running query execution.
-  external JSVoid interrupt();
-
-  /// Registers a custom user function for use in N1QL queries.
-  ///
-  /// Web-only feature not available in native CBL.
-  external static JSVoid registerUserFunction(
-    JSString name,
-    JSFunction implementation, [
-    JSObject? options,
-  ]);
+  external void interrupt();
 }
+
+/// Top-level `RegisterUserFunction` export from @couchbase/lite-js.
+///
+/// This is a module-level function, not a method on Query.
+/// CBL-JS: `RegisterUserFunction(name, implementation, options?): void`
+@JS('RegisterUserFunction')
+external void jsRegisterUserFunction(
+  JSString name,
+  JSFunction implementation, [
+  JSObject? options,
+]);

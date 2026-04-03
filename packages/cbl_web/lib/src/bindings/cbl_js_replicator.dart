@@ -15,8 +15,8 @@ extension type JSReplicator._(JSObject _) implements JSObject {
   /// Starts replication. CBL-JS uses `run()`, not `start()`.
   external JSPromise run();
 
-  /// Stops replication.
-  external JSPromise stop();
+  /// Stops replication. CBL-JS `stop()` is synchronous — not a Promise.
+  external void stop();
 
   /// Gets the replicator status.
   external JSReplicatorStatus get status;
@@ -26,7 +26,8 @@ extension type JSReplicator._(JSObject _) implements JSObject {
   external set onStatusChange(JSFunction? callback);
 
   /// Property-based document replication callback.
-  /// Set to a JS function that receives a document event object.
+  /// CBL-JS: `(collection, direction: 'push'|'pull', docs) => void`
+  /// Each doc has `{ docID, deleted?, lostAccess?, error? }`.
   external set onDocuments(JSFunction? callback);
 }
 

@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 import 'package:cbl/cbl.dart';
 import 'package:cbl/cbl_backend.dart' show DocumentFragmentImpl;
-import 'package:meta/meta.dart';
 
 import '../bindings/cbl_js_bindings.dart';
 import '../document/web_document_helpers.dart';
+import '../support/js_interop_utils.dart';
 import '../support/web_errors.dart';
 import '../support/web_listener_token.dart';
 import 'web_database.dart';
@@ -49,7 +50,7 @@ final class WebCollection implements AsyncCollection {
 
   @override
   Future<int> get count async {
-    final jsCount = await _col.count.toDartSafe();
+    final jsCount = await _col.count().toDartSafe();
     return jsCount.toDartInt;
   }
 
@@ -58,7 +59,7 @@ final class WebCollection implements AsyncCollection {
   @override
   Future<Document?> document(String id) async {
     try {
-      final jsDoc = await _col.get(id.toJS).toDartSafe();
+      final jsDoc = await _col.getDocument(id.toJS).toDartSafe();
       if (jsDoc == null) return null;
       return jsDocumentToDart(jsDoc);
     } on DatabaseException catch (e) {
@@ -74,7 +75,6 @@ final class WebCollection implements AsyncCollection {
   }
 
   @override
-  @experimental
   Future<D?> typedDocument<D extends TypedDocumentObject>(String id) async =>
       null;
 
@@ -103,17 +103,18 @@ final class WebCollection implements AsyncCollection {
   ) async {
     final jsDoc = documentToJS(document);
 
-    // CBL-JS supports save(doc, conflictHandler) where the handler receives
-    // (mine, theirs) and returns the resolved document, or null to abort.
+    // CBL-JS ConflictHandler must return 'replace'|'revert'|'fail' — a string,
+    // not a document object.
     final jsHandler =
-        ((JSDocument mine, JSDocument? theirs) {
-          final dartMine = jsDocumentToMutable(mine);
-          final dartTheirs = theirs != null
-              ? jsDocumentToDart(theirs)
-              : null;
+        ((JSObject mine, JSObject? theirs) {
+          final dartMine = jsDocumentToMutable(mine as JSDocument);
+          final dartTheirs =
+              theirs != null && !(theirs as JSAny).isUndefined
+                  ? jsDocumentToDart(theirs as JSDocument)
+                  : null;
           final result = conflictHandler(dartMine, dartTheirs);
           if (result is bool) {
-            return result ? mine : null;
+            return (result ? 'replace' : 'revert').toJS;
           }
           // FutureOr<bool> that isn't bool must be Future<bool>.
           // CBL-JS conflict handlers must be synchronous.
@@ -135,8 +136,6 @@ final class WebCollection implements AsyncCollection {
   }
 
   @override
-  @experimental
-  @useResult
   AsyncSaveTypedDocument<D, MD> saveTypedDocument<
     D extends TypedDocumentObject,
     MD extends TypedMutableDocumentObject
@@ -161,7 +160,6 @@ final class WebCollection implements AsyncCollection {
   }
 
   @override
-  @experimental
   Future<void> deleteTypedDocument(
     TypedDocumentObject document, [
     ConcurrencyControl concurrencyControl = ConcurrencyControl.lastWriteWins,
@@ -178,14 +176,15 @@ final class WebCollection implements AsyncCollection {
 
   @override
   Future<void> purgeDocumentById(String id) async {
-    await _col.purge(JSDocID(id.toJS)).toDartSafe();
+    // CBL-JS DocID is a branded string — plain string at runtime.
+    await _col.purge(id.toJS).toDartSafe();
   }
 
   // === Document expiration ==================================================
 
   @override
   Future<void> setDocumentExpiration(String id, DateTime? expiration) async {
-    final jsDoc = await _col.get(id.toJS).toDartSafe();
+    final jsDoc = await _col.getDocument(id.toJS).toDartSafe();
     if (jsDoc == null) {
       throw DatabaseException(
         'Document not found: $id',
@@ -198,7 +197,7 @@ final class WebCollection implements AsyncCollection {
 
   @override
   Future<DateTime?> getDocumentExpiration(String id) async {
-    final jsDoc = await _col.get(id.toJS).toDartSafe();
+    final jsDoc = await _col.getDocument(id.toJS).toDartSafe();
     if (jsDoc == null) {
       return null;
     }
@@ -217,9 +216,11 @@ final class WebCollection implements AsyncCollection {
   // === Index management =====================================================
 
   @override
-  Future<List<String>> get indexes async {
-    final jsIndexes = await _col.indexes.toDartSafe();
-    return jsIndexes.toDart.map((e) => (e as JSString).toDart).toList();
+  Future<List<String>> get indexes {
+    throw UnsupportedError(
+      'Index enumeration is not supported on web. '
+      'CBL-JS does not expose a runtime index listing API.',
+    );
   }
 
   @override
@@ -228,7 +229,6 @@ final class WebCollection implements AsyncCollection {
   @override
   Future<void> createIndex(String name, Index index) async {
     // CBL-JS requires indexes to be declared at database open time.
-    // Runtime index creation is not supported.
     throw UnsupportedError(
       'Creating indexes at runtime is not supported on web. '
       'Declare indexes in the collections config when opening the database.',
@@ -236,17 +236,22 @@ final class WebCollection implements AsyncCollection {
   }
 
   @override
-  Future<void> deleteIndex(String name) async {
-    await _col.deleteIndex(name.toJS).toDartSafe();
+  Future<void> deleteIndex(String name) {
+    throw UnsupportedError(
+      'Runtime index deletion is not supported on web. '
+      'Indexes are declared at database open time via WebDatabase.open().',
+    );
   }
 
   // === Change listeners =====================================================
 
-  CollectionChange _convertCollectionEvent(JSCollectionChangeEvent event) {
-    final docIds = event.documentIDs?.toDart
-            .map((e) => (e as JSString).toDart)
-            .toList() ??
-        [];
+  /// CBL-JS CollectionChangeCallback receives a `Map<DocID, DocumentChange>`
+  /// (a native JS Map), not a plain object. We extract doc IDs from the keys.
+  CollectionChange _convertCollectionEvent(JSObject jsMap) {
+    final keysIter = jsMap.callMethod<JSAny>('keys'.toJS);
+    final keysArray = jsArrayFrom(keysIter);
+    final docIds =
+        keysArray.toDart.map((k) => (k as JSString).toDart).toList();
     return CollectionChange(this, docIds);
   }
 
@@ -257,7 +262,7 @@ final class WebCollection implements AsyncCollection {
   Future<ListenerToken> addChangeListener(
     CollectionChangeListener listener,
   ) =>
-      createWebListenerToken<JSCollectionChangeEvent, CollectionChange>(
+      createWebListenerToken<JSObject, CollectionChange>(
         addJSListener: _col.addChangeListener,
         onEvent: _convertCollectionEvent,
         listener: listener,
@@ -269,8 +274,9 @@ final class WebCollection implements AsyncCollection {
     DocumentChangeListener listener,
   ) =>
       createWebListenerToken<JSDocumentChangeEvent, DocumentChange>(
+        // CBL-JS DocID is a branded string — plain string at runtime.
         addJSListener: (cb) =>
-            _col.addDocumentChangeListener(JSDocID(id.toJS), cb),
+            _col.addDocumentChangeListener(id.toJS, cb),
         onEvent: _convertDocumentEvent,
         listener: listener,
       );
@@ -284,7 +290,7 @@ final class WebCollection implements AsyncCollection {
 
   @override
   AsyncListenStream<CollectionChange> changes() =>
-      createWebListenStream<JSCollectionChangeEvent, CollectionChange>(
+      createWebListenStream<JSObject, CollectionChange>(
         addJSListener: _col.addChangeListener,
         onEvent: _convertCollectionEvent,
       );
@@ -292,8 +298,9 @@ final class WebCollection implements AsyncCollection {
   @override
   AsyncListenStream<DocumentChange> documentChanges(String id) =>
       createWebListenStream<JSDocumentChangeEvent, DocumentChange>(
+        // CBL-JS DocID is a branded string — plain string at runtime.
         addJSListener: (cb) =>
-            _col.addDocumentChangeListener(JSDocID(id.toJS), cb),
+            _col.addDocumentChangeListener(id.toJS, cb),
         onEvent: _convertDocumentEvent,
       );
 

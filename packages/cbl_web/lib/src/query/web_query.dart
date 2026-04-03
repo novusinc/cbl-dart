@@ -86,8 +86,8 @@ final class WebQuery implements AsyncQuery {
   Future<String> explain() async {
     _checkOpen();
     try {
-      // CBL-JS uses a property `explanation`, not a method `explain()`.
-      return _jsQuery.explanation?.toDart ?? '';
+      // CBL-JS `explanation` is a non-nullable getter property.
+      return _jsQuery.explanation.toDart;
     } on Object catch (e) {
       throw convertJSError(e);
     }
@@ -169,13 +169,14 @@ final class WebQuery implements AsyncQuery {
     late final StreamController<QueryChange> controller;
     controller = StreamController<QueryChange>(
       onCancel: () async {
-        // Remove the JS listener as soon as the subscriber cancels,
-        // mirroring the pattern used in createWebListenStream.
-        _jsQuery.removeChangeListener(jsToken);
+        // CBL-JS Query has no removeChangeListener — use token.remove().
+        jsToken.remove();
         await controller.close();
       },
     );
-    jsToken = _jsQuery.addChangeListener(_createChangeCallback(controller));
+    jsToken = _jsQuery.addChangeListener(
+      _createChangeCallback(controller),
+    );
     return SimpleAsyncListenStream(controller.stream, () async {});
   }
 
@@ -208,13 +209,19 @@ final class WebQuery implements AsyncQuery {
 
   /// The declared parameter names in this query.
   ///
+  /// CBL-JS returns a `Set<string>` for parameter names, converted
+  /// to a Dart list via `Array.from()`.
   /// Web-only — not available in the [AsyncQuery] interface.
   List<String>? get parameterNames {
-    final jsNames = _jsQuery.parameterNames;
-    if (jsNames == null) {
+    final jsSet = _jsQuery.parameterNames;
+    if (jsSet == null) {
       return null;
     }
-    return jsNames.toDart.map((e) => e.toDart).toList();
+    // Convert JS Set to Dart List via Array.from().
+    final arr = jsArrayFrom(jsSet);
+    return arr.toDart
+        .map((e) => (e as JSString).toDart)
+        .toList();
   }
 
   /// Interrupts a running query execution.
@@ -236,7 +243,9 @@ final class WebQuery implements AsyncQuery {
     final jsImpl = ((JSArray<JSAny?> jsArgs) {
       final args = jsArrayToDartList(jsArgs);
       final result = implementation(args);
-      if (result == null) return null;
+      if (result == null) {
+        return null;
+      }
       return dartMapToJSObject({'value': result});
     }).toJS;
 
@@ -244,6 +253,6 @@ final class WebQuery implements AsyncQuery {
         ? dartMapToJSObject({'requiredArgs': requiredArgs})
         : null;
 
-    JSQuery.registerUserFunction(name.toJS, jsImpl, options);
+    jsRegisterUserFunction(name.toJS, jsImpl, options);
   }
 }

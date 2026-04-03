@@ -20,10 +20,11 @@ import '../support/web_streams.dart';
 /// - `run()` starts replication (not `start()`).
 /// - Listeners are property-based (`onStatusChange`, `onDocuments`).
 final class WebReplicator implements AsyncReplicator {
-  WebReplicator._(this._jsReplicator, this._config);
+  WebReplicator._(this._jsReplicator, this._config, this._jsDatabase);
 
-  final JSReplicator _jsReplicator;
+  JSReplicator _jsReplicator;
   final ReplicatorConfiguration _config;
+  final JSDatabase _jsDatabase;
   var _isClosed = false;
 
   // Stream controllers for property-based callbacks.
@@ -40,16 +41,21 @@ final class WebReplicator implements AsyncReplicator {
   ) async {
     final jsConfig = _buildJSConfig(config, jsDatabase);
     final jsReplicator = JSReplicator(jsConfig);
-    return WebReplicator._(jsReplicator, config);
+    return WebReplicator._(jsReplicator, config, jsDatabase);
   }
 
-  void _checkOpen() {
+  /// Returns the JS replicator after verifying we're still open.
+  ///
+  /// All JS calls go through this getter so the closed check is enforced
+  /// at a single point rather than scattered across every method.
+  JSReplicator get _repl {
     if (_isClosed) {
       throw DatabaseException(
         'Replicator has been closed.',
         DatabaseErrorCode.notOpen,
       );
     }
+    return _jsReplicator;
   }
 
   @override
@@ -57,9 +63,8 @@ final class WebReplicator implements AsyncReplicator {
 
   @override
   Future<ReplicatorStatus> get status async {
-    _checkOpen();
     try {
-      return _convertStatus(_jsReplicator.status);
+      return _convertStatus(_repl.status);
     } on Object catch (e) {
       throw convertJSError(e);
     }
@@ -75,21 +80,24 @@ final class WebReplicator implements AsyncReplicator {
 
   @override
   Future<void> start({bool reset = false}) async {
-    _checkOpen();
     if (reset) {
-      throw UnsupportedError(
-        'Replicator checkpoint reset is not supported on web. '
-        'CBL-JS does not expose a reset mechanism on run().',
+      // CBL-JS supports resetCheckpoint as a per-collection config property
+      // set at construction time. Rebuild the replicator with it enabled.
+      final jsConfig = _buildJSConfig(
+        _config,
+        _jsDatabase,
+        resetCheckpoint: true,
       );
+      _jsReplicator = JSReplicator(jsConfig);
+      _callbacksInstalled = false;
     }
     _installCallbacks();
-    await _jsReplicator.run().toDartSafe();
+    await _repl.run().toDartSafe();
   }
 
   @override
   Future<void> stop() async {
-    _checkOpen();
-    await _jsReplicator.stop().toDartSafe();
+    _repl.stop();
   }
 
   // === Callback management ==================================================
@@ -98,18 +106,24 @@ final class WebReplicator implements AsyncReplicator {
   /// CBL-JS uses `onStatusChange` and `onDocuments` properties, not
   /// `addChangeListener()`.
   void _installCallbacks() {
-    if (_callbacksInstalled) return;
+    if (_callbacksInstalled) {
+      return;
+    }
     _callbacksInstalled = true;
 
-    _jsReplicator.onStatusChange = ((JSReplicatorStatus jsStatus) {
+    _repl.onStatusChange = ((JSReplicatorStatus jsStatus) {
       final status = _convertStatus(jsStatus);
       _statusController?.add(_WebReplicatorChange(this, status));
     }).toJS;
 
-    _jsReplicator.onDocuments = ((JSAny event) {
-      final replication = _convertDocumentReplicationEvent(event);
-      _docController?.add(replication);
-    }).toJS;
+    // CBL-JS onDocuments callback: (collection, direction, documents).
+    _repl.onDocuments =
+        ((JSAny col, JSString direction, JSArray<JSAny?> docs) {
+          final isPush = direction.toDart == 'push';
+          final replication =
+              _convertDocumentReplicationEvent(isPush, docs);
+          _docController?.add(replication);
+        }).toJS;
   }
 
   void _ensureStatusController() {
@@ -117,7 +131,8 @@ final class WebReplicator implements AsyncReplicator {
   }
 
   void _ensureDocController() {
-    _docController ??= StreamController<DocumentReplication>.broadcast();
+    _docController ??=
+        StreamController<DocumentReplication>.broadcast();
   }
 
   // === Change listeners =====================================================
@@ -126,14 +141,13 @@ final class WebReplicator implements AsyncReplicator {
   Future<ListenerToken> addChangeListener(
     ReplicatorChangeListener listener,
   ) async {
-    _checkOpen();
     _ensureStatusController();
     _installCallbacks();
     // ignore: cancel_subscriptions — ownership transferred to WebListenerToken.
     final subscription = _statusController!.stream.listen(listener);
     return WebListenerToken.fromCleanup(subscription, () {
       if (!_statusController!.hasListener) {
-        _jsReplicator.onStatusChange = null;
+        _repl.onStatusChange = null;
       }
     });
   }
@@ -142,14 +156,13 @@ final class WebReplicator implements AsyncReplicator {
   Future<ListenerToken> addDocumentReplicationListener(
     DocumentReplicationListener listener,
   ) async {
-    _checkOpen();
     _ensureDocController();
     _installCallbacks();
     // ignore: cancel_subscriptions — ownership transferred to WebListenerToken.
     final subscription = _docController!.stream.listen(listener);
     return WebListenerToken.fromCleanup(subscription, () {
       if (!_docController!.hasListener) {
-        _jsReplicator.onDocuments = null;
+        _repl.onDocuments = null;
       }
     });
   }
@@ -163,70 +176,65 @@ final class WebReplicator implements AsyncReplicator {
 
   @override
   AsyncListenStream<ReplicatorChange> changes() {
-    _checkOpen();
     _ensureStatusController();
     _installCallbacks();
     return SimpleAsyncListenStream(
       _statusController!.stream,
       () async {
-        _jsReplicator.onStatusChange = null;
+        _repl.onStatusChange = null;
       },
     );
   }
 
   @override
   AsyncListenStream<DocumentReplication> documentReplications() {
-    _checkOpen();
     _ensureDocController();
     _installCallbacks();
     return SimpleAsyncListenStream(
       _docController!.stream,
       () async {
-        _jsReplicator.onDocuments = null;
+        _repl.onDocuments = null;
       },
     );
   }
 
   // === Document replication event conversion =================================
 
-  DocumentReplication _convertDocumentReplicationEvent(JSAny event) {
-    final isPush = _extractBool(event, 'isPush') ?? false;
-    final jsDocs = _extractArray(event, 'documents');
+  /// Converts CBL-JS `DocumentEnded[]` to Dart [DocumentReplication].
+  /// Each `DocumentEnded` has `{ docID, deleted?, lostAccess?, error? }`.
+  DocumentReplication _convertDocumentReplicationEvent(
+    bool isPush,
+    JSArray<JSAny?> jsDocs,
+  ) {
     final documents = <ReplicatedDocument>[];
 
-    if (jsDocs != null) {
-      for (final jsDoc in jsDocs) {
-        if (jsDoc != null && !jsDoc.isUndefined) {
-          final docObj = jsDoc as JSObject;
-          final id =
-              _extractString(docObj, 'id') ??
-              _extractString(docObj, 'docID') ??
-              '';
-          final scope =
-              _extractString(docObj, 'scope') ?? Scope.defaultName;
-          final collection =
-              _extractString(docObj, 'collection') ?? Collection.defaultName;
-          final deleted =
-              _extractBool(jsDoc, 'deleted') ?? false;
-          final lostAccess =
-              _extractBool(jsDoc, 'lostAccess') ?? false;
-          final errorVal = docObj.getProperty<JSAny?>('error'.toJS);
-          CouchbaseLiteException? error;
-          if (errorVal != null && !errorVal.isUndefined) {
-            error = convertJSError(errorVal);
-          }
-          final flags = <DocumentFlag>{
-            if (deleted) DocumentFlag.deleted,
-            if (lostAccess) DocumentFlag.accessRemoved,
-          };
-          documents.add(_WebReplicatedDocument(
-            id: id,
-            scope: scope,
-            collection: collection,
-            flags: flags,
-            error: error,
-          ));
+    for (final jsDoc in jsDocs.toDart) {
+      if (jsDoc != null && !jsDoc.isUndefined) {
+        final docObj = jsDoc as JSObject;
+        final id = _extractString(docObj, 'docID') ?? '';
+        const scope = Scope.defaultName;
+        const collection = Collection.defaultName;
+        final deleted =
+            _extractBool(jsDoc, 'deleted') ?? false;
+        final lostAccess =
+            _extractBool(jsDoc, 'lostAccess') ?? false;
+        final errorVal =
+            docObj.getProperty<JSAny?>('error'.toJS);
+        CouchbaseLiteException? error;
+        if (errorVal != null && !errorVal.isUndefined) {
+          error = convertJSError(errorVal);
         }
+        final flags = <DocumentFlag>{
+          if (deleted) DocumentFlag.deleted,
+          if (lostAccess) DocumentFlag.accessRemoved,
+        };
+        documents.add(_WebReplicatedDocument(
+          id: id,
+          scope: scope,
+          collection: collection,
+          flags: flags,
+          error: error,
+        ));
       }
     }
 
@@ -254,14 +262,16 @@ final class WebReplicator implements AsyncReplicator {
 
   @override
   Future<void> close() async {
-    if (_isClosed) return;
+    if (_isClosed) {
+      return;
+    }
     _isClosed = true;
     _jsReplicator.onStatusChange = null;
     _jsReplicator.onDocuments = null;
     await _statusController?.close();
     await _docController?.close();
     try {
-      await _jsReplicator.stop().toDartSafe();
+      _jsReplicator.stop();
     } on Object catch (_) {
       // Best-effort stop on close.
     }
@@ -274,28 +284,15 @@ final class WebReplicator implements AsyncReplicator {
 
   /// Builds a CBL-JS ReplicatorConfig object.
   ///
-  /// CBL-JS config shape:
-  /// ```js
-  /// {
-  ///   database: jsDatabase,
-  ///   url: 'wss://...',
-  ///   credentials: { username: '...', password: '...' },
-  ///   collections: {
-  ///     'collectionName': {
-  ///       push: { continuous: true, filter: fn },
-  ///       pull: { continuous: true, channels: [...],
-  ///               conflictResolver: fn, filter: fn,
-  ///               enableAutoPurge: true },
-  ///       documentIDs: [...],
-  ///       resetCheckpoint: false,
-  ///     }
-  ///   }
-  /// }
-  /// ```
+  /// When [resetCheckpoint] is true, each collection config gets
+  /// `resetCheckpoint: true` — CBL-JS applies this at construction time,
+  /// causing the replicator to ignore stored checkpoints and do a full
+  /// re-sync.
   static JSObject _buildJSConfig(
     ReplicatorConfiguration config,
-    JSDatabase jsDatabase,
-  ) {
+    JSDatabase jsDatabase, {
+    bool resetCheckpoint = false,
+  }) {
     final jsConfigMap = <String, Object?>{
       'database': jsDatabase,
     };
@@ -403,6 +400,10 @@ final class WebReplicator implements AsyncReplicator {
         colConfigMap['documentIDs'] = ids;
       }
 
+      if (resetCheckpoint) {
+        colConfigMap['resetCheckpoint'] = true;
+      }
+
       jsCollections[col.name] = colConfigMap;
     }
 
@@ -414,11 +415,13 @@ final class WebReplicator implements AsyncReplicator {
   }
 
   static ReplicatorStatus _convertStatus(JSReplicatorStatus jsStatus) {
-    final activityStr = jsStatus.status?.toDart ?? JSReplicatorActivity.stopped;
+    final activityStr =
+        jsStatus.status?.toDart ?? JSReplicatorActivity.stopped;
     final activity = switch (activityStr) {
       JSReplicatorActivity.stopped => ReplicatorActivityLevel.stopped,
       JSReplicatorActivity.offline => ReplicatorActivityLevel.offline,
-      JSReplicatorActivity.connecting => ReplicatorActivityLevel.connecting,
+      JSReplicatorActivity.connecting =>
+        ReplicatorActivityLevel.connecting,
       JSReplicatorActivity.idle => ReplicatorActivityLevel.idle,
       JSReplicatorActivity.busy => ReplicatorActivityLevel.busy,
       _ => ReplicatorActivityLevel.stopped,
@@ -430,7 +433,8 @@ final class WebReplicator implements AsyncReplicator {
     final pushed = jsStatus.pushedRevisions?.toDartInt ?? 0;
     final pulled = jsStatus.pulledRevisions?.toDartInt ?? 0;
     final completed = pushed + pulled;
-    final progress = ReplicatorProgress(completed, completed > 0 ? 1.0 : 0.0);
+    final progress =
+        ReplicatorProgress(completed, completed > 0 ? 1.0 : 0.0);
 
     CouchbaseLiteException? error;
     final jsError = jsStatus.error;
@@ -452,8 +456,9 @@ bool? _extractBool(JSAny value, String key) {
   return null;
 }
 
-/// Extracts a string property from a JS object, guarding with [typeofEquals]
-/// before casting so a non-string value cannot produce a garbage result.
+/// Extracts a string property from a JS object, guarding with
+/// [typeofEquals] before casting so a non-string value cannot
+/// produce a garbage result.
 String? _extractString(JSAny value, String key) {
   final prop = (value as JSObject).getProperty<JSAny?>(key.toJS);
   if (prop != null && prop.typeofEquals('string')) {
@@ -462,15 +467,7 @@ String? _extractString(JSAny value, String key) {
   return null;
 }
 
-List<JSAny?>? _extractArray(JSAny value, String key) {
-  final prop = (value as JSObject).getProperty<JSAny?>(key.toJS);
-  if (prop != null && !prop.isUndefined) {
-    return (prop as JSArray<JSAny?>).toDart;
-  }
-  return null;
-}
-
-/// Converts CBL-JS DocumentFlags integer to a Set<DocumentFlag>.
+/// Converts CBL-JS DocumentFlags integer to a `Set<DocumentFlag>`.
 /// CBL-JS: none=0, deleted=1, accessRemoved=2.
 Set<DocumentFlag> _jsDocFlagsToSet(int flags) {
   final result = <DocumentFlag>{};
@@ -496,7 +493,11 @@ final class _WebReplicatorChange implements ReplicatorChange {
 }
 
 final class _WebDocumentReplication implements DocumentReplication {
-  _WebDocumentReplication(this.replicator, this.isPush, this.documents);
+  _WebDocumentReplication(
+    this.replicator,
+    this.isPush,
+    this.documents,
+  );
 
   @override
   final Replicator replicator;
@@ -534,7 +535,11 @@ final class _WebReplicatedDocument implements ReplicatedDocument {
 }
 
 final class _WebConflict implements Conflict {
-  _WebConflict(this.documentId, this.localDocument, this.remoteDocument);
+  _WebConflict(
+    this.documentId,
+    this.localDocument,
+    this.remoteDocument,
+  );
 
   @override
   final String documentId;

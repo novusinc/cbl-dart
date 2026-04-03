@@ -6,10 +6,14 @@ library;
 import 'dart:js_interop';
 
 /// Collection change event from @couchbase/lite-js.
+///
+/// CBL-JS delivers this as a `Map<DocID, DocumentChange>` — a native JS Map
+/// object, NOT a plain object with a `documentIDs` property. Iterate the keys
+/// via `Array.from(map.keys())` (use `jsArrayFrom` from js_interop_utils.dart).
 @JS()
 extension type JSCollectionChangeEvent._(JSObject _) implements JSObject {
-  /// Array of document IDs that changed.
-  external JSArray<JSString>? get documentIDs;
+  // No direct property accessors — treat as an opaque JS Map.
+  // Use jsArrayFrom((event as JSObject).callMethod('keys'.toJS)) to get IDs.
 }
 
 /// Document change event from @couchbase/lite-js.

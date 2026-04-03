@@ -1,119 +1,101 @@
-// ignore_for_file: non_constant_identifier_names
-
 import 'dart:js_interop';
-import 'dart:js_interop_unsafe';
 
 import 'cbl_js_document.dart';
 import 'cbl_js_query.dart';
 
-/// JS Database class binding
+/// JS Database class binding.
+///
+/// CBL-JS v1.0 API — sourced from installed package .d.ts files.
 @JS('Database')
 extension type JSDatabase._(JSObject _) implements JSObject {
-  /// Opens a database with the given configuration
+  /// Opens a database. Config requires `name`, `version`, and `collections`.
   external static JSPromise<JSDatabase> open(JSAny config);
-  
-  /// Closes the database
-  external void close();
-  
-  /// Gets the database name
-  external JSString get name;
-  
-  /// Gets the database path
-  external JSString? get path;
-  
-  /// Gets the collections object
-  external JSCollections get collection;
-  
-  /// Performs maintenance on the database
-  external JSPromise performMaintenance(JSString maintenanceType);
-  
-  /// Creates a query
-  external JSQuery createQuery(JSString query);
-  
-  /// Deletes a database by name
-  external static JSPromise delete(JSString name);
-  
-  /// Gets a collection by name and scope
-  external JSCollection getCollection(JSString name, JSString? scope);
 
-  /// Changes the database encryption key (Enterprise Edition).
-  /// Pass null/undefined to remove encryption.
+  /// Closes the database (synchronous).
+  external void close();
+
+  /// Gets the database name.
+  external JSString get name;
+
+  /// Performs maintenance on the database.
+  /// CBL-JS only supports `'compact'` — all other types must be guarded.
+  external JSPromise performMaintenance(JSString maintenanceType);
+
+  /// Creates a query.
+  external JSQuery createQuery(JSString query);
+
+  /// Deletes a database by name.
+  external static JSPromise delete(JSString name);
+
+  /// Gets a collection by name.
+  /// CBL-JS: `getCollection(name: string): Collection` — no scope param.
+  external JSCollection getCollection(JSString name);
+
+  /// Changes the database encryption key. Pass null to remove encryption.
   external JSPromise changeEncryptionKey(JSString? newPassword);
 
   /// Closes and deletes the database in one operation.
   external JSPromise closeAndDelete();
 
-  /// Decrypts a previously encrypted database using the given password.
-  external JSPromise decrypt(JSString password);
+  /// Decrypts a previously encrypted database.
+  /// CBL-JS `decrypt()` takes no parameters.
+  external JSPromise decrypt();
 
-  /// Reopens the database, optionally with a new configuration.
-  external JSPromise<JSDatabase> reopen([JSAny? config]);
+  /// Reopens the database with an optional new password.
+  /// CBL-JS signature: `reopen(password?: string): Promise<void>`.
+  external JSPromise reopen([JSString? password]);
 
   /// Returns the number of blobs stored in the database.
   external JSPromise<JSNumber> countBlobs();
 
-  /// Enables debug mode for verbose SDK logging.
-  external static JSVoid debugMode();
-
-  /// Configures the database to use IndexedDB as the storage engine.
+  /// Enables or disables verbose SDK debug logging.
   /// Must be called before opening a database.
-  external static JSVoid useIndexedDB();
+  external static void debugMode(JSBoolean debug);
+
+  /// Configures the database to use a custom IndexedDB factory.
+  /// Must be called before opening a database.
+  /// CBL-JS: `useIndexedDB(indexedDB, idbKeyRange): void`
+  external static void useIndexedDB(JSAny indexedDB, JSAny idbKeyRange);
 }
 
-/// JS Collections accessor binding
-@JS()
-extension type JSCollections._(JSObject _) implements JSObject {
-  // Collections are accessed by name using indexer syntax
-  // SECURITY: Type-safe indexer instead of getProperty()
-  @JS('[]')
-  external JSCollection? get(JSString name);
-}
-
-/// JS Collection class binding
+/// JS Collection class binding.
+///
+/// CBL-JS v1.0 — documents are plain JS objects typed as `CBLDocument`.
 @JS()
 extension type JSCollection._(JSObject _) implements JSObject {
-  /// Gets a document by ID
-  external JSPromise<JSDocument?> getDocument(JSDocID docId);
-  
-  /// Gets a document by ID (alternative name)
-  external JSPromise<JSDocument?> get(JSString id);
-  
-  /// Creates a new document
+  /// Gets a document by ID. Returns undefined if not found.
+  /// CBL-JS: `getDocument(id: DocID): Promise<CBLDocument | undefined>`
+  external JSPromise<JSDocument?> getDocument(JSString id);
+
+  /// Creates a new document.
   external JSDocument createDocument(JSString? id, JSAny? data);
-  
+
   /// Saves a document (plain JS object).
   external JSPromise save(JSObject document, [JSFunction? conflictHandler]);
 
   /// Deletes a document (plain JS object).
   external JSPromise delete(JSObject document);
-  
-  /// Gets the document count
-  external JSPromise<JSNumber> get count;
-  
-  /// Adds a change listener
+
+  /// Returns the document count.
+  /// CBL-JS: `count(what?: 'docs'|'deleted'|'includeDeleted'): Promise<number>`
+  external JSPromise<JSNumber> count([JSString? what]);
+
+  /// Adds a change listener.
+  /// Callback receives `Map<DocID, DocumentChange>` — a JS Map object.
   external JSChangeListenerToken addChangeListener(JSFunction callback);
-  
-  /// Removes a change listener
+
+  /// Removes a change listener.
   external void removeChangeListener(JSChangeListenerToken token);
-  
-  /// Adds a document change listener
+
+  /// Adds a document change listener.
   external JSChangeListenerToken addDocumentChangeListener(
-    JSDocID docId,
+    JSString docId,
     JSFunction callback,
   );
-  
-  /// Removes a document change listener
+
+  /// Removes a document change listener.
   external void removeDocumentChangeListener(JSChangeListenerToken token);
-  
-  /// Creates an index
-  external JSPromise createIndex(JSString name, JSAny indexConfig);
-  
-  /// Deletes an index
-  external JSPromise deleteIndex(JSString name);
-  
-  /// Gets all index names
-  external JSPromise<JSArray<JSString>> get indexes;
-  
+
   /// Sets document expiration.
   external JSPromise setDocumentExpiration(
     JSObject document,
@@ -122,12 +104,12 @@ extension type JSCollection._(JSObject _) implements JSObject {
 
   /// Gets document expiration.
   external JSPromise<JSAny?> getDocumentExpiration(JSObject document);
-  
+
   /// Updates multiple documents in a batch.
   external JSPromise updateMultiple(JSAny options);
 
-  /// Purges a document by ID (permanently removes, not a soft delete).
-  external JSPromise purge(JSDocID docId);
+  /// Purges a document by ID (permanently removes, no tombstone).
+  external JSPromise purge(JSString docId);
 
   /// Purges multiple documents by ID.
   external JSPromise purgeMultiple(JSArray<JSString> docIds, [JSAny? options]);
@@ -139,61 +121,11 @@ extension type JSCollection._(JSObject _) implements JSObject {
   external JSPromise<JSArray<JSString>> deletedDocumentIDs([JSAny? options]);
 
   /// Iterates over each document in the collection.
-  /// The callback receives the document and its metadata.
   external JSPromise eachDocument(JSFunction callback);
 }
 
-/// JS Document ID wrapper
-@JS('DocID')
-extension type JSDocID._(JSObject _) implements JSObject {
-  external factory JSDocID(JSString id);
-}
-
-/// JS Change listener token
+/// JS Change listener token.
 @JS()
 extension type JSChangeListenerToken._(JSObject _) implements JSObject {
   external void remove();
-}
-
-/// SECURITY: Collection accessor with validation.
-///
-/// Note: Uses getProperty from js_interop_unsafe because collections are
-/// accessed by dynamic names. This is safe because:
-/// 1. Collection names are validated (length, format)
-/// 2. Names come from trusted DatabaseConfig, not arbitrary user input
-/// 3. The alternative (defining all possible collections) is impractical
-JSCollection getCollectionDynamic(JSCollections collections, String name) {
-  // SECURITY: Validate collection name format
-  if (name.isEmpty || name.length > 251) {
-    throw ArgumentError('Invalid collection name: $name');
-  }
-  
-  // Collection names must follow Couchbase rules:
-  // - Only A-Z, a-z, 0-9, _, -, %
-  // - Cannot start with _ or %
-  if (!_isValidCollectionName(name)) {
-    throw ArgumentError(
-      'Invalid collection name format: $name. '
-      'Must contain only A-Z, a-z, 0-9, _, -, % and not start with _ or %',
-    );
-  }
-  
-  // Use getProperty with validated name
-  final collection = (collections as JSObject).getProperty(name.toJS);
-  
-  if (collection == null) {
-    throw ArgumentError('Collection not found: $name');
-  }
-  
-  return collection as JSCollection;
-}
-
-/// SECURITY: Validates collection name follows Couchbase Lite rules.
-bool _isValidCollectionName(String name) {
-  if (name.startsWith('_') || name.startsWith('%')) {
-    return false;
-  }
-  
-  final validChars = RegExp(r'^[A-Za-z0-9_\-%]+$');
-  return validChars.hasMatch(name);
 }

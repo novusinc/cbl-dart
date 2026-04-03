@@ -21,8 +21,8 @@ final class WebBlob {
   static Future<Blob> fromJS(JSBlob jsBlob) async {
     final contentType =
         jsBlob.contentType?.toDartString ?? 'application/octet-stream';
-    final buffer = await jsBlob.getContents().toDartSafe();
-    final content = buffer.toDart.asUint8List();
+    final jsUint8Array = await jsBlob.getContents().toDartSafe();
+    final content = jsUint8Array.toDart;
     
     // SECURITY: Validate content size
     if (content.length > 20 * 1024 * 1024) {

@@ -1,7 +1,6 @@
 import 'dart:collection';
 
 import 'package:cbl/cbl.dart';
-import 'package:meta/meta.dart';
 
 import '../document/map_array.dart';
 import '../document/map_dictionary.dart';
@@ -147,7 +146,7 @@ final class WebResultSet implements ResultSet {
   }
 
   @override
-  @experimental
+
   Stream<D> asTypedStream<D extends TypedDictionaryObject>() =>
       throw UnsupportedError('Typed results are not supported on web.');
 
@@ -158,7 +157,7 @@ final class WebResultSet implements ResultSet {
   }
 
   @override
-  @experimental
+
   List<D> allTypedResults<D extends TypedDictionaryObject>() =>
       throw UnsupportedError('Typed results are not supported on web.');
 }

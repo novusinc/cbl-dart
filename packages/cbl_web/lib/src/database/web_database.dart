@@ -33,7 +33,6 @@ final class WebDatabase implements AsyncDatabase {
   /// for the initial open call.
   ///
   /// Keys are collection names, values are lists of index definitions.
-  /// The default collection `_default` is always included.
   final Map<String, List<String>> _collectionIndexes;
 
   /// Opens a database with the given [name] and [config].
@@ -49,26 +48,21 @@ final class WebDatabase implements AsyncDatabase {
     final dbConfig = config ?? DatabaseConfiguration();
     final collectionIndexes = collections ?? {};
 
-    // Build the CBL-JS DatabaseConfig object.
+    // CBL-JS DatabaseConfig requires `name`, `version`, and `collections`.
     final jsConfigMap = <String, Object?>{
       'name': name,
-      if (dbConfig.directory != null) 'directory': dbConfig.directory,
-      // CBL-JS uses 'password' (not 'encryptionKey') for database encryption.
+      'version': 1,
       if (dbConfig.encryptionKey != null)
         'password': dbConfig.encryptionKey.toString(),
     };
 
-    // Declare collections with their indexes at open time.
+    // Always include 'collections' — it is required by CBL-JS even if empty.
     // CBL-JS format: { collections: { collName: { indexes: [...] } } }
-    if (collectionIndexes.isNotEmpty) {
-      final jsCollections = <String, Object?>{};
-      for (final entry in collectionIndexes.entries) {
-        jsCollections[entry.key] = {
-          'indexes': entry.value,
-        };
-      }
-      jsConfigMap['collections'] = jsCollections;
+    final jsCollections = <String, Object?>{};
+    for (final entry in collectionIndexes.entries) {
+      jsCollections[entry.key] = {'indexes': entry.value};
     }
+    jsConfigMap['collections'] = jsCollections;
 
     final jsConfig = dartMapToJSObject(jsConfigMap);
     final jsDb = await JSDatabase.open(jsConfig).toDartSafe();
@@ -88,7 +82,7 @@ final class WebDatabase implements AsyncDatabase {
     // Try to open and immediately close the database.
     try {
       final db = await open(name);
-      await db.close(); // Properly unregisters from WebDatabaseRegistry.
+      await db.close();
       return true;
     } on DatabaseException catch (e) {
       if (e.code == DatabaseErrorCode.notFound ||
@@ -114,8 +108,9 @@ final class WebDatabase implements AsyncDatabase {
   @override
   String get name => _name;
 
+  /// CBL-JS has no `path` property — always null on web.
   @override
-  String? get path => _isClosed ? null : _jsDatabase.path?.toDart;
+  String? get path => null;
 
   @override
   DatabaseConfiguration get config => _config;
@@ -141,7 +136,9 @@ final class WebDatabase implements AsyncDatabase {
   @override
   Future<AsyncScope?> scope(String name) async {
     _checkOpen();
-    if (name == Scope.defaultName) return defaultScope;
+    if (name == Scope.defaultName) {
+      return defaultScope;
+    }
     return null;
   }
 
@@ -164,9 +161,12 @@ final class WebDatabase implements AsyncDatabase {
     String scope = Scope.defaultName,
   ]) async {
     _checkOpen();
-    if (scope != Scope.defaultName) return null;
+    if (scope != Scope.defaultName) {
+      return null;
+    }
     try {
-      final jsCol = _jsDatabase.getCollection(name.toJS, null);
+      // CBL-JS getCollection takes only a name — no scope parameter.
+      final jsCol = _jsDatabase.getCollection(name.toJS);
       final webScope = WebScope(scope, collection, collections);
       return WebCollection(jsCol, name, webScope, this);
     } on Object catch (_) {
@@ -179,9 +179,10 @@ final class WebDatabase implements AsyncDatabase {
     String scope = Scope.defaultName,
   ]) async {
     _checkOpen();
-    if (scope != Scope.defaultName) return [];
+    if (scope != Scope.defaultName) {
+      return [];
+    }
     final result = <AsyncCollection>[];
-    // Return all declared collections.
     for (final name in _collectionIndexes.keys) {
       final col = await collection(name);
       if (col != null) {
@@ -205,8 +206,9 @@ final class WebDatabase implements AsyncDatabase {
   ]) async {
     _checkOpen();
     final existing = await collection(name, scope);
-    if (existing != null) return existing;
-
+    if (existing != null) {
+      return existing;
+    }
     throw UnsupportedError(
       'Creating collections at runtime is not supported on web. '
       'Pass a collections map to WebDatabase.open() or declare them '
@@ -218,7 +220,7 @@ final class WebDatabase implements AsyncDatabase {
   Future<void> deleteCollection(
     String name, [
     String scope = Scope.defaultName,
-  ]) async {
+  ]) {
     _checkOpen();
     throw UnsupportedError(
       'Deleting collections is not supported on web.',
@@ -255,14 +257,14 @@ final class WebDatabase implements AsyncDatabase {
   @override
   Future<void> performMaintenance(MaintenanceType type) async {
     _checkOpen();
-    final typeStr = switch (type) {
-      MaintenanceType.compact => 'compact',
-      MaintenanceType.reindex => 'reindex',
-      MaintenanceType.integrityCheck => 'integrityCheck',
-      MaintenanceType.optimize => 'optimize',
-      MaintenanceType.fullOptimize => 'fullOptimize',
-    };
-    await _jsDatabase.performMaintenance(typeStr.toJS).toDartSafe();
+    // CBL-JS only supports 'compact' maintenance.
+    if (type != MaintenanceType.compact) {
+      throw UnsupportedError(
+        'Only MaintenanceType.compact is supported on web. '
+        'CBL-JS does not implement ${type.name} maintenance.',
+      );
+    }
+    await _jsDatabase.performMaintenance('compact'.toJS).toDartSafe();
   }
 
   @override
@@ -294,7 +296,9 @@ final class WebDatabase implements AsyncDatabase {
 
   @override
   Future<void> close() async {
-    if (_isClosed) return;
+    if (_isClosed) {
+      return;
+    }
     _isClosed = true;
     WebDatabaseRegistry.unregister(_name);
     _jsDatabase.close();
@@ -313,41 +317,27 @@ final class WebDatabase implements AsyncDatabase {
 
   // === Web-only methods =====================================================
 
-  /// Decrypts a previously encrypted database using the given [password].
+  /// Decrypts a previously encrypted database.
   ///
+  /// Decrypts a previously encrypted database.
+  ///
+  /// CBL-JS `decrypt()` takes no parameters — the password was provided
+  /// at open time.
   /// Web-only — not available in the [AsyncDatabase] interface.
-  Future<void> decrypt(String password) async {
+  Future<void> decrypt() async {
     _checkOpen();
-    await _jsDatabase.decrypt(password.toJS).toDartSafe();
+    await _jsDatabase.decrypt().toDartSafe();
   }
 
-  /// Reopens the database, optionally with a new configuration.
+  /// Reopens the database with an optional new [password].
   ///
+  /// Reopens the database in-place with an optional new [password].
+  ///
+  /// The same JS database handle remains valid after reopening.
   /// Web-only — not available in the [AsyncDatabase] interface.
-  Future<WebDatabase> reopen([DatabaseConfiguration? config]) async {
+  Future<void> reopen([String? password]) async {
     _checkOpen();
-    final jsDb = config != null
-        ? await _jsDatabase
-              .reopen(dartMapToJSObject({
-                'name': _name,
-                'directory': config.directory,
-                if (config.encryptionKey != null)
-                  'password': config.encryptionKey.toString(),
-              }))
-              .toDartSafe()
-        : await _jsDatabase.reopen().toDartSafe();
-    final db = WebDatabase._(
-      jsDb,
-      _name,
-      config ?? _config,
-      _collectionIndexes,
-    );
-    // Invalidate the old instance so callers can't accidentally use it after
-    // the JS handle has been handed off to the new WebDatabase.
-    _isClosed = true;
-    WebDatabaseRegistry.unregister(_name);
-    WebDatabaseRegistry.register(db);
-    return db;
+    await _jsDatabase.reopen(password?.toJS).toDartSafe();
   }
 
   /// Returns the number of blobs stored in this database.
@@ -359,15 +349,17 @@ final class WebDatabase implements AsyncDatabase {
     return count.toDartInt;
   }
 
-  /// Enables debug mode for verbose CBL-JS SDK logging.
+  /// Enables or disables verbose CBL-JS SDK debug logging.
   ///
   /// Web-only — call before opening a database.
-  static void debugMode() => JSDatabase.debugMode();
+  static void debugMode({bool enabled = true}) =>
+      JSDatabase.debugMode(enabled.toJS);
 
-  /// Configures CBL-JS to use IndexedDB as the storage engine.
+  /// Configures CBL-JS to use a custom IndexedDB implementation.
   ///
   /// Web-only — call before opening a database.
-  static void useIndexedDB() => JSDatabase.useIndexedDB();
+  static void useIndexedDB(JSAny indexedDB, JSAny idbKeyRange) =>
+      JSDatabase.useIndexedDB(indexedDB, idbKeyRange);
 }
 
 /// Registry of open [WebDatabase] instances, keyed by name.

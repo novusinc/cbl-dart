@@ -122,9 +122,17 @@ List<Object?> jsArrayToDartList(JSArray<JSAny?> array) {
   return result;
 }
 
-/// Gets the keys of a JS Object
+/// Gets the keys of a JS Object.
 @JS('Object.keys')
 external JSArray<JSAny> objectKeys(JSObject obj);
+
+/// Converts any JS iterable (Array, Set, Map keys iterator, etc.) to an Array.
+///
+/// Used to iterate JS `Set<string>` (e.g. `Query.parameterNames`) and JS
+/// `Map` key iterators (e.g. `CollectionChange`) which cannot be consumed
+/// directly as `JSArray`.
+@JS('Array.from')
+external JSArray<JSAny> jsArrayFrom(JSAny iterable);
 
 /// Converts a Dart value to JS value
 JSAny? _dartToJS(Object? value) {
