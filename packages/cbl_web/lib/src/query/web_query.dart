@@ -36,20 +36,21 @@ final class WebQuery implements AsyncQuery {
   @override
   Parameters? get parameters => _parameters;
 
-  /// Sets parameters from a [Parameters] object.
+  /// Not supported on web — use [setParametersFromMap] instead.
   ///
-  /// Since [Parameters] does not expose its keys, use [setParametersFromMap]
-  /// to set parameters from a plain map for full fidelity.
+  /// [Parameters] does not expose its keys, so they cannot be bridged to JS.
+  /// Calling this with a non-null value throws [UnsupportedError].
   @override
   Future<void> setParameters(Parameters? value) async {
     _checkOpen();
-    _parameters = value;
-    // Parameters doesn't expose keys — if the caller needs full control,
-    // they should use setParametersFromMap() instead.
-    // Setting null clears all parameters.
-    if (value == null) {
-      _jsQuery.parameters = null;
+    if (value != null) {
+      throw UnsupportedError(
+        'setParameters() is not supported on web because Parameters does not '
+        'expose its keys. Use setParametersFromMap() instead.',
+      );
     }
+    _parameters = null;
+    _jsQuery.parameters = null;
   }
 
   /// Sets query parameters from a plain [Map].

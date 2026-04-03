@@ -76,6 +76,12 @@ final class WebReplicator implements AsyncReplicator {
   @override
   Future<void> start({bool reset = false}) async {
     _checkOpen();
+    if (reset) {
+      throw UnsupportedError(
+        'Replicator checkpoint reset is not supported on web. '
+        'CBL-JS does not expose a reset mechanism on run().',
+      );
+    }
     _installCallbacks();
     await _jsReplicator.run().toDartSafe();
   }
@@ -311,7 +317,7 @@ final class WebReplicator implements AsyncReplicator {
       // Session auth doesn't map directly to CBL-JS credentials.
       // Pass as headers instead.
       final headers = Map<String, String>.from(config.headers ?? {});
-      final cookieName = auth.cookieName ?? 'SyncGatewaySession';
+      final cookieName = auth.cookieName;
       headers['Cookie'] = '$cookieName=${auth.sessionId}';
       jsConfigMap['headers'] = headers;
     }
