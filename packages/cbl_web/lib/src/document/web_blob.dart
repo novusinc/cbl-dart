@@ -19,7 +19,8 @@ final class WebBlob {
 
   /// Creates a WebBlob from a JSBlob.
   static Future<Blob> fromJS(JSBlob jsBlob) async {
-    final contentType = jsBlob.contentType.toDartString;
+    final contentType =
+        jsBlob.contentType?.toDartString ?? 'application/octet-stream';
     final buffer = await jsBlob.getContents().toDartSafe();
     final content = buffer.toDart.asUint8List();
     

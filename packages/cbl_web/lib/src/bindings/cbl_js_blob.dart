@@ -10,7 +10,7 @@ extension type JSBlob._(JSObject _) implements JSObject {
   external factory JSBlob(JSAny data, JSString contentType);
 
   /// Gets the content type.
-  external JSString get contentType;
+  external JSString? get contentType;
 
   /// Gets the blob length.
   external JSNumber get length;

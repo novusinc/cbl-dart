@@ -59,10 +59,14 @@ final class StorageQuotaManager {
       }
 
       final estimate = await storage.estimate().toDart;
-      // SECURITY: Using getProperty for dynamic storage estimate properties
-      // Safe because we're reading well-known browser API properties
-      final usage = (estimate.getProperty('usage'.toJS) as JSNumber?)?.toDartInt ?? 0;
-      final quota = (estimate.getProperty('quota'.toJS) as JSNumber?)?.toDartInt ?? 0;
+      final usageRaw = estimate.getProperty<JSAny?>('usage'.toJS);
+      final usage = usageRaw != null && usageRaw.typeofEquals('number')
+          ? (usageRaw as JSNumber).toDartInt
+          : 0;
+      final quotaRaw = estimate.getProperty<JSAny?>('quota'.toJS);
+      final quota = quotaRaw != null && quotaRaw.typeofEquals('number')
+          ? (quotaRaw as JSNumber).toDartInt
+          : 0;
 
       return StorageQuota(usage: usage, quota: quota);
     } on Object catch (_) {
