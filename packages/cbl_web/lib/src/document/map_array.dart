@@ -2,9 +2,9 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:cbl/cbl.dart';
+import 'package:cbl/cbl_backend.dart' show FragmentImpl, MutableFragmentImpl;
 
 import 'map_dictionary.dart';
-import 'map_fragment.dart';
 
 /// A pure-Dart [Array] implementation backed by a [List].
 class MapArray with IterableMixin<Object?> implements Array {
@@ -109,7 +109,7 @@ class MapArray with IterableMixin<Object?> implements Array {
   @override
   Fragment operator [](int index) {
     _checkIndex(index);
-    return MapFragment(_data[index]);
+    return FragmentImpl.fromArray(this, index: index);
   }
 
   @override
@@ -144,7 +144,7 @@ class MapMutableArray extends MapArray implements MutableArray {
   @override
   void setValue(Object? value, {required int at}) {
     _checkIndex(at);
-    _mutableData[at] = value;
+    _mutableData[at] = _convertValue(value);
   }
 
   @override
@@ -254,7 +254,7 @@ class MapMutableArray extends MapArray implements MutableArray {
   void setData(Iterable<Object?> data) {
     _mutableData
       ..clear()
-      ..addAll(data);
+      ..addAll(data.map(_convertValue));
   }
 
   @override
@@ -304,7 +304,7 @@ class MapMutableArray extends MapArray implements MutableArray {
   @override
   MutableFragment operator [](int index) {
     _checkIndex(index);
-    return MapMutableIndexedFragment(_mutableData, index);
+    return MutableFragmentImpl.fromArray(this, index: index);
   }
 
   @override
@@ -320,6 +320,13 @@ Object? _toPlainObject(Object? value) {
     return value.map((k, v) => MapEntry(k, _toPlainObject(v)));
   }
   if (value is List<Object?>) return value.map(_toPlainObject).toList();
+  return value;
+}
+
+/// Converts values that need special serialization (e.g., DateTime → ISO8601).
+/// Matches the conversion applied in MapMutableDictionary.
+Object? _convertValue(Object? value) {
+  if (value is DateTime) return value.toIso8601String();
   return value;
 }
 

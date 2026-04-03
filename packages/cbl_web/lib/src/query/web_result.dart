@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:convert' show jsonEncode;
 
 import 'package:cbl/cbl.dart';
 
@@ -122,7 +123,7 @@ final class WebResult with IterableMixin<String> implements Result {
       _columnNames.map((k) => _data[k]).toList();
 
   @override
-  String toJson() => toPlainMap().toString();
+  String toJson() => jsonEncode(toPlainMap());
 }
 
 /// Web implementation of [ResultSet].

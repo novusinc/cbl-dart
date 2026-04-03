@@ -288,6 +288,11 @@ final class WebReplicator implements AsyncReplicator {
   /// `resetCheckpoint: true` — CBL-JS applies this at construction time,
   /// causing the replicator to ignore stored checkpoints and do a full
   /// re-sync.
+  ///
+  /// **Unsupported native fields** (silently ignored by CBL-JS):
+  /// - `maxAttempts` / `maxAttemptWait` — no retry config in CBL-JS
+  /// - `heartbeat` — not exposed by CBL-JS
+  /// - `pinnedServerCertificate` — browser handles TLS verification
   static JSObject _buildJSConfig(
     ReplicatorConfiguration config,
     JSDatabase jsDatabase, {
@@ -308,8 +313,10 @@ final class WebReplicator implements AsyncReplicator {
       );
     }
 
-    // Credentials — CBL-JS uses { username, password } not an authenticator
-    // class.
+    // Always start from user-provided headers.
+    final headers = Map<String, String>.from(config.headers ?? {});
+
+    // Credentials — CBL-JS uses { username, password } not an authenticator.
     final auth = config.authenticator;
     if (auth is BasicAuthenticator) {
       jsConfigMap['credentials'] = {
@@ -318,15 +325,15 @@ final class WebReplicator implements AsyncReplicator {
       };
     } else if (auth is SessionAuthenticator) {
       // Session auth doesn't map directly to CBL-JS credentials.
-      // Pass as headers instead.
-      final headers = Map<String, String>.from(config.headers ?? {});
+      // Merge cookie into existing headers rather than overwriting.
       final cookieName = auth.cookieName;
-      headers['Cookie'] = '$cookieName=${auth.sessionId}';
-      jsConfigMap['headers'] = headers;
+      final cookie = '$cookieName=${auth.sessionId}';
+      final existing = headers['Cookie'];
+      headers['Cookie'] = existing != null ? '$existing; $cookie' : cookie;
     }
 
-    if (config.headers != null && !jsConfigMap.containsKey('headers')) {
-      jsConfigMap['headers'] = config.headers;
+    if (headers.isNotEmpty) {
+      jsConfigMap['headers'] = headers;
     }
 
     // Per-collection configuration — CBL-JS uses nested objects.
@@ -345,6 +352,11 @@ final class WebReplicator implements AsyncReplicator {
 
       if (colConfig.channels case final ch? when ch.isNotEmpty) {
         pullConfig['channels'] = ch;
+      }
+
+      // CBL-JS supports enableAutoPurge on pull config.
+      if (config.enableAutoPurge case final autoPurge) {
+        pullConfig['enableAutoPurge'] = autoPurge;
       }
 
       if (colConfig.pushFilter != null) {

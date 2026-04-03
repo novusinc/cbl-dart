@@ -75,11 +75,16 @@ final class WebCollection implements AsyncCollection {
   }
 
   @override
-  Future<D?> typedDocument<D extends TypedDocumentObject>(String id) async =>
-      null;
+  Future<D?> typedDocument<D extends TypedDocumentObject>(String id) =>
+      throw UnsupportedError('Typed documents are not supported on web.');
 
   // === Document save ========================================================
 
+  /// Saves a document to the collection.
+  ///
+  /// **Web limitation:** Only [ConcurrencyControl.lastWriteWins] is supported.
+  /// CBL-JS does not expose a native `failOnConflict` mechanism — conflict
+  /// detection is only available via [saveDocumentWithConflictHandler].
   @override
   Future<void> saveDocument(
     MutableDocument document, [
@@ -96,6 +101,14 @@ final class WebCollection implements AsyncCollection {
     await _col.save(jsDoc).toDartSafe();
   }
 
+  /// Saves a document with a conflict handler.
+  ///
+  /// **Web difference:** The native `cbl` handler receives the document and
+  /// can modify it in-place before returning `true` to retry. CBL-JS handlers
+  /// instead return a strategy string (`'replace'`/`'revert'`/`'fail'`).
+  /// We translate `true` → `'replace'` and `false` → `'revert'`.
+  /// In-place document modifications by the handler are **not** persisted
+  /// on web — only the original document or the conflicting version is kept.
   @override
   Future<bool> saveDocumentWithConflictHandler(
     MutableDocument document,
@@ -144,6 +157,11 @@ final class WebCollection implements AsyncCollection {
 
   // === Document delete/purge ================================================
 
+  /// Deletes a document from the collection.
+  ///
+  /// **Web limitation:** Only [ConcurrencyControl.lastWriteWins] is supported.
+  /// CBL-JS does not expose conflict control for delete operations.
+  /// The native `cbl` package also has no `deleteDocumentWithConflictHandler`.
   @override
   Future<void> deleteDocument(
     Document document, [
@@ -224,7 +242,10 @@ final class WebCollection implements AsyncCollection {
   }
 
   @override
-  Future<QueryIndex?> index(String name) async => null;
+  Future<QueryIndex?> index(String name) => throw UnsupportedError(
+    'Index lookup is not supported on web. '
+    'CBL-JS does not expose a runtime index API.',
+  );
 
   @override
   Future<void> createIndex(String name, Index index) async {

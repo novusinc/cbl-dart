@@ -2,9 +2,9 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:cbl/cbl.dart';
+import 'package:cbl/cbl_backend.dart' show FragmentImpl, MutableFragmentImpl;
 
 import 'map_array.dart';
-import 'map_fragment.dart';
 
 /// A pure-Dart [Dictionary] implementation backed by a [Map].
 ///
@@ -97,7 +97,8 @@ class MapDictionary with IterableMixin<String> implements Dictionary {
   Map<String, Object?> toPlainMap() => _toPlainMap(_data);
 
   @override
-  Fragment operator [](String key) => MapFragment(_data[key]);
+  Fragment operator [](String key) =>
+      FragmentImpl.fromDictionary(this, key: key);
 
   @override
   MutableDictionary toMutable() => MapMutableDictionary(Map.of(_data));
@@ -213,7 +214,7 @@ class MapMutableDictionary extends MapDictionary implements MutableDictionary {
 
   @override
   MutableFragment operator [](String key) =>
-      MapMutableFragment(_mutableData, key);
+      MutableFragmentImpl.fromDictionary(this, key: key);
 
   @override
   MutableDictionary toMutable() => MapMutableDictionary(

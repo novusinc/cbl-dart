@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import '../support/web_errors.dart';
+
 /// Storage quota information
 final class StorageQuota {
   StorageQuota({
@@ -58,7 +60,7 @@ final class StorageQuotaManager {
         return StorageQuota(usage: 0, quota: 0);
       }
 
-      final estimate = await storage.estimate().toDart;
+      final estimate = await storage.estimate().toDartSafe();
       final usageRaw = estimate.getProperty<JSAny?>('usage'.toJS);
       final usage = usageRaw != null && usageRaw.typeofEquals('number')
           ? (usageRaw as JSNumber).toDartInt
@@ -84,7 +86,7 @@ final class StorageQuotaManager {
       final storage = navigator.storage;
       if (storage == null) return false;
 
-      final result = await storage.persist().toDart;
+      final result = await storage.persist().toDartSafe();
       return result.toDart;
     } on Object catch (_) {
       return false;
@@ -100,7 +102,7 @@ final class StorageQuotaManager {
       final storage = navigator.storage;
       if (storage == null) return false;
 
-      final result = await storage.persisted().toDart;
+      final result = await storage.persisted().toDartSafe();
       return result.toDart;
     } on Object catch (_) {
       return false;

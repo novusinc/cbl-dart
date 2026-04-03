@@ -166,11 +166,25 @@ final class WebDatabase implements AsyncDatabase {
     }
     try {
       // CBL-JS getCollection takes only a name — no scope parameter.
+      // It throws if the collection doesn't exist.
       final jsCol = _jsDatabase.getCollection(name.toJS);
       final webScope = WebScope(scope, collection, collections);
       return WebCollection(jsCol, name, webScope, this);
-    } on Object catch (_) {
-      return null;
+    } on DatabaseException catch (e) {
+      // Collection not found — expected when querying for a non-existent name.
+      if (e.code == DatabaseErrorCode.notFound) {
+        return null;
+      }
+      rethrow;
+    } on Object catch (e) {
+      // CBL-JS may throw a plain JS error for missing collections.
+      // Convert and check; rethrow anything that isn't "not found".
+      final converted = convertJSError(e);
+      if (converted is DatabaseException &&
+          converted.code == DatabaseErrorCode.notFound) {
+        return null;
+      }
+      throw converted;
     }
   }
 
@@ -236,9 +250,14 @@ final class WebDatabase implements AsyncDatabase {
   }
 
   @override
-  Future<Blob?> getBlob(Map<String, Object?> properties) async {
+  Future<Blob?> getBlob(Map<String, Object?> properties) {
     _checkOpen();
-    return null;
+    // CBL-JS stores blobs inline with documents — there is no separate
+    // blob store to query. Use document accessors to read blob data.
+    throw UnsupportedError(
+      'Standalone blob retrieval is not supported on web. '
+      'On web, blobs are stored inline with documents.',
+    );
   }
 
   // === Batch operations =====================================================
