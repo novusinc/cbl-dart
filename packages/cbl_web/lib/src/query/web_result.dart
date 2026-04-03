@@ -42,18 +42,30 @@ final class WebResult with IterableMixin<String> implements Result {
   }
 
   @override
-  String? string(Object nameOrIndex) => _resolve(nameOrIndex) as String?;
+  String? string(Object nameOrIndex) {
+    final v = _resolve(nameOrIndex);
+    return v is String ? v : null;
+  }
 
   @override
-  int integer(Object nameOrIndex) =>
-      (_resolve(nameOrIndex) as num?)?.toInt() ?? 0;
+  int integer(Object nameOrIndex) {
+    final v = _resolve(nameOrIndex);
+    if (v is num) return v.toInt();
+    return 0;
+  }
 
   @override
-  double float(Object nameOrIndex) =>
-      (_resolve(nameOrIndex) as num?)?.toDouble() ?? 0.0;
+  double float(Object nameOrIndex) {
+    final v = _resolve(nameOrIndex);
+    if (v is num) return v.toDouble();
+    return 0.0;
+  }
 
   @override
-  num? number(Object nameOrIndex) => _resolve(nameOrIndex) as num?;
+  num? number(Object nameOrIndex) {
+    final v = _resolve(nameOrIndex);
+    return v is num ? v : null;
+  }
 
   @override
   bool boolean(Object nameOrIndex) {

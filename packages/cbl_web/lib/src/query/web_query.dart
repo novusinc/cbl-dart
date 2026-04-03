@@ -163,17 +163,19 @@ final class WebQuery implements AsyncQuery {
   @override
   AsyncListenStream<QueryChange> changes() {
     _checkOpen();
-    final controller = StreamController<QueryChange>();
-    final jsToken = _jsQuery.addChangeListener(
-      _createChangeCallback(controller),
-    );
-    return SimpleAsyncListenStream(
-      controller.stream,
-      () async {
+    // Use late to allow onCancel and jsToken to reference each other.
+    late final JSChangeListenerToken jsToken;
+    late final StreamController<QueryChange> controller;
+    controller = StreamController<QueryChange>(
+      onCancel: () async {
+        // Remove the JS listener as soon as the subscriber cancels,
+        // mirroring the pattern used in createWebListenStream.
         _jsQuery.removeChangeListener(jsToken);
         await controller.close();
       },
     );
+    jsToken = _jsQuery.addChangeListener(_createChangeCallback(controller));
+    return SimpleAsyncListenStream(controller.stream, () async {});
   }
 
   @override

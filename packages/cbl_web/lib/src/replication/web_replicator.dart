@@ -193,17 +193,13 @@ final class WebReplicator implements AsyncReplicator {
         if (jsDoc != null && !jsDoc.isUndefined) {
           final docObj = jsDoc as JSObject;
           final id =
-              (docObj.getProperty<JSAny?>('id'.toJS) as JSString?)?.toDart ??
-                  (docObj.getProperty<JSAny?>('docID'.toJS) as JSString?)
-                      ?.toDart ??
-                  '';
+              _extractString(docObj, 'id') ??
+              _extractString(docObj, 'docID') ??
+              '';
           final scope =
-              (docObj.getProperty<JSAny?>('scope'.toJS) as JSString?)?.toDart ??
-                  Scope.defaultName;
+              _extractString(docObj, 'scope') ?? Scope.defaultName;
           final collection =
-              (docObj.getProperty<JSAny?>('collection'.toJS) as JSString?)
-                  ?.toDart ??
-              Collection.defaultName;
+              _extractString(docObj, 'collection') ?? Collection.defaultName;
           final deleted =
               _extractBool(jsDoc, 'deleted') ?? false;
           final lostAccess =
@@ -440,6 +436,16 @@ bool? _extractBool(JSAny value, String key) {
   final prop = (value as JSObject).getProperty<JSAny?>(key.toJS);
   if (prop != null && prop.typeofEquals('boolean')) {
     return (prop as JSBoolean).toDart;
+  }
+  return null;
+}
+
+/// Extracts a string property from a JS object, guarding with [typeofEquals]
+/// before casting so a non-string value cannot produce a garbage result.
+String? _extractString(JSAny value, String key) {
+  final prop = (value as JSObject).getProperty<JSAny?>(key.toJS);
+  if (prop != null && prop.typeofEquals('string')) {
+    return (prop as JSString).toDart;
   }
   return null;
 }
