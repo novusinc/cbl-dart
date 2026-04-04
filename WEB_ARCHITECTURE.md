@@ -123,6 +123,78 @@ abstract classes were never directly instantiable.
 
 ---
 
+### 4. Export `FragmentImpl` / `MutableFragmentImpl` (`lib/cbl_backend.dart`)
+
+**What:** Adds `FragmentImpl` and `MutableFragmentImpl` to the `show` list of
+the existing `fragment.dart` export in `cbl_backend.dart`.
+
+**Why:** `FragmentImpl` and `MutableFragmentImpl` have **zero Fleece/FFI
+dependencies** — they only call methods on `ArrayInterface` and
+`DictionaryInterface`. `cbl_web`'s `MapArray` and `MapDictionary` implement
+those interfaces, so the fragment classes work with them directly.
+
+The fragment classes use a single-object pattern where `operator[]` mutates
+internal `_parent`/`_index`/`_key` state and returns `this`, keeping writes
+connected to the original document data. This is essential for nested path
+mutations like `doc['array'][0]['nested'].string = 'value'` — any
+reimplementation risks breaking this contract.
+
+**Native behavior unchanged:** The classes are not modified — only their
+visibility changes. They remain `final class`.
+
+**Files:**
+- `lib/cbl_backend.dart` — adds `FragmentImpl`, `MutableFragmentImpl` to exports
+
+---
+
+### 5. Extract shared accessor mixins (`lib/src/document/dictionary.dart`, `lib/src/query/result.dart`)
+
+**What:** Introduces three new mixins and exports existing utilities:
+
+- `DictionaryInterfaceMixin` — all typed getters (`string()`, `integer()`,
+  etc.), `operator[]`, and `toPlainMap()` via a single abstract method
+  `Object? cblValue(String key)`
+- `MutableDictionaryInterfaceMixin` — all typed setters (`setString()`,
+  `setInteger()`, etc.) via the abstract `setValue()` method
+- `ResultInterfaceMixin` — dispatches `nameOrIndex` to internal
+  `ArrayInterface` (for int) or `DictionaryInterface` (for String)
+
+Also exports the existing `ArrayInterfaceMixin` (previously internal),
+`coerceObject<T>()` (type coercion), and `CblConversions` (plain object
+conversion).
+
+**Why:** The typed accessor logic in `DictionaryImpl` and `ResultImpl` has no
+Fleece dependencies — it delegates to `coerceObject<T>()` which is a pure Dart
+function handling `int`/`double`/`bool`/`DateTime` conversions. Extracting this
+into mixins follows the same pattern as the existing `ArrayInterfaceMixin`
+(which was already extracted but not exported). Each backend implements only
+the storage access:
+
+```dart
+// Native (Fleece-backed):
+Object? cblValue(String key) => _dict.get(key)?.asNative(_dict);
+
+// Web (Map-backed):
+Object? cblValue(String key) => wrapWebValue(_data[key]);
+```
+
+Both get identical type coercion via the shared `coerceObject<T>()` function.
+This guarantees behavioral parity across platforms — the same conversion rules
+apply regardless of the storage backend.
+
+**Native behavior unchanged:** `DictionaryImpl`, `MutableDictionaryImpl`, and
+`ResultImpl` are refactored to use the mixins, but all method signatures,
+return types, and behavior are identical. The refactoring is a mechanical
+extraction — the same code executes via the mixin instead of inline methods.
+The concrete classes remain `final`.
+
+**Files:**
+- `lib/src/document/dictionary.dart` — adds `DictionaryInterfaceMixin`, `MutableDictionaryInterfaceMixin`; refactors `DictionaryImpl` / `MutableDictionaryImpl`
+- `lib/src/query/result.dart` — adds `ResultInterfaceMixin`; refactors `ResultImpl`
+- `lib/cbl_backend.dart` — exports new mixins, `ArrayInterfaceMixin`, `coerceObject`, `CblConversions`
+
+---
+
 ## `package:cbl_web` — How it plugs in
 
 `cbl_web` registers its backends on `CblBackend` at startup:
@@ -185,7 +257,7 @@ file, producing a diff that is hard to review and harder to maintain. A separate
 `cbl_web` package:
 
 - Keeps the web code self-contained
-- Requires only the targeted changes described above (~8 modified files, ~4 new files in `cbl`)
+- Requires only the targeted changes described above (5 new files, 15 modified files in `cbl`)
 - Is architecturally aligned with how Flutter itself handles platform plugins
 
 ---
@@ -202,9 +274,10 @@ file, producing a diff that is hard to review and harder to maintain. A separate
 | `lib/src/document/document.dart` | Modified | Remove Fleece imports; refactor DocumentDelegate |
 | `lib/src/document/ffi_document.dart` | Modified | FfiDocumentDelegate owns its MRoot |
 | `lib/src/document/proxy_document.dart` | Modified | ProxyDocumentDelegate owns its MRoot |
-| `lib/src/document/dictionary.dart` | Modified | Remove `final` from Dictionary, MutableDictionary |
+| `lib/src/document/dictionary.dart` | Modified | Remove `final`; add `DictionaryInterfaceMixin`, `MutableDictionaryInterfaceMixin`; refactor impls to use mixins |
 | `lib/src/document/array.dart` | Modified | Remove `final` from Array, MutableArray |
-| `lib/src/query/result.dart` | Modified | Remove `final` from Result |
+| `lib/src/document/fragment.dart` | Unchanged | Export `FragmentImpl`, `MutableFragmentImpl` via `cbl_backend.dart` |
+| `lib/src/query/result.dart` | Modified | Remove `final`; add `ResultInterfaceMixin`; refactor `ResultImpl` to use mixin |
 | `lib/src/replication/conflict.dart` | Modified | Remove `final` from Conflict |
 | `lib/src/replication/replicator_change.dart` | Modified | Remove `final` from ReplicatorChange |
 | `lib/src/replication/document_replication.dart` | Modified | Remove `final` from DocumentReplication, ReplicatedDocument |
@@ -214,4 +287,4 @@ file, producing a diff that is hard to review and harder to maintain. A separate
 | `lib/cbl.dart` | Modified | Export backend types |
 | `test/replication/conflict_resolver_test.dart` | Modified | Update test to new DocumentDelegate API |
 
-**Total: 5 new files, 14 modified files.**
+**Total: 5 new files, 15 modified files.**
