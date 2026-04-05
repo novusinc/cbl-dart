@@ -139,8 +139,13 @@ connected to the original document data. This is essential for nested path
 mutations like `doc['array'][0]['nested'].string = 'value'` — any
 reimplementation risks breaking this contract.
 
-**Native behavior unchanged:** The classes are not modified — only their
-visibility changes. They remain `final class`.
+**Native behavior unchanged:** The classes remain `final class`. The only
+behavioral change is that `MutableFragmentImpl.fromDictionary` now accepts
+`MutableDictionaryInterface` instead of `MutableDictionary`, consistent with
+how `FragmentImpl.fromDictionary` already accepts `DictionaryInterface`. All
+internal casts and dispatch logic are consolidated into a single `_mutate`
+helper, replacing the per-setter `_checkHasParent` + `if (_key != null)` block
+that previously appeared in every setter.
 
 **Files:**
 - `lib/cbl_backend.dart` — adds `FragmentImpl`, `MutableFragmentImpl` to exports
@@ -276,7 +281,7 @@ file, producing a diff that is hard to review and harder to maintain. A separate
 | `lib/src/document/proxy_document.dart` | Modified | ProxyDocumentDelegate owns its MRoot |
 | `lib/src/document/dictionary.dart` | Modified | Remove `final`; add `DictionaryInterfaceMixin`, `MutableDictionaryInterfaceMixin`; refactor impls to use mixins |
 | `lib/src/document/array.dart` | Modified | Remove `final` from Array, MutableArray |
-| `lib/src/document/fragment.dart` | Unchanged | Export `FragmentImpl`, `MutableFragmentImpl` via `cbl_backend.dart` |
+| `lib/src/document/fragment.dart` | Modified | Broaden `MutableFragmentImpl.fromDictionary` param from `MutableDictionary` to `MutableDictionaryInterface`; replace per-setter `_checkHasParent` + dispatch with a single `_mutate` helper |
 | `lib/src/query/result.dart` | Modified | Remove `final`; add `ResultInterfaceMixin`; refactor `ResultImpl` to use mixin |
 | `lib/src/replication/conflict.dart` | Modified | Remove `final` from Conflict |
 | `lib/src/replication/replicator_change.dart` | Modified | Remove `final` from ReplicatorChange |

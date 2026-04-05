@@ -333,132 +333,91 @@ final class MutableFragmentImpl extends FragmentImpl
   }) : super.fromArray();
 
   MutableFragmentImpl.fromDictionary(
-    MutableDictionary super.dictionary, {
+    MutableDictionaryInterface super.dictionary, {
     required super.key,
   }) : super.fromDictionary();
 
   static final _emptyInstance = MutableFragmentImpl._empty();
 
   @override
-  set value(Object? value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setValue(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setValue(value, at: _index);
-    }
-  }
+  set value(Object? value) => _mutate(
+    (d) => d.setValue(value, key: _key!),
+    (a) => a.setValue(value, at: _index),
+  );
 
   @override
-  set string(String? value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setString(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setString(value, at: _index);
-    }
-  }
+  set string(String? value) => _mutate(
+    (d) => d.setString(value, key: _key!),
+    (a) => a.setString(value, at: _index),
+  );
 
   @override
-  set integer(int value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setInteger(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setInteger(value, at: _index);
-    }
-  }
+  set integer(int value) => _mutate(
+    (d) => d.setInteger(value, key: _key!),
+    (a) => a.setInteger(value, at: _index),
+  );
 
   @override
-  set float(double value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setFloat(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setFloat(value, at: _index);
-    }
-  }
+  set float(double value) => _mutate(
+    (d) => d.setFloat(value, key: _key!),
+    (a) => a.setFloat(value, at: _index),
+  );
 
   @override
-  set number(num? value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setNumber(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setNumber(value, at: _index);
-    }
-  }
+  set number(num? value) => _mutate(
+    (d) => d.setNumber(value, key: _key!),
+    (a) => a.setNumber(value, at: _index),
+  );
 
   @override
-  set boolean(bool value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setBoolean(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setBoolean(value, at: _index);
-    }
-  }
+  set boolean(bool value) => _mutate(
+    (d) => d.setBoolean(value, key: _key!),
+    (a) => a.setBoolean(value, at: _index),
+  );
 
   @override
-  set date(DateTime? value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setDate(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setDate(value, at: _index);
-    }
-  }
+  set date(DateTime? value) => _mutate(
+    (d) => d.setDate(value, key: _key!),
+    (a) => a.setDate(value, at: _index),
+  );
 
   @override
-  set blob(Blob? value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setBlob(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setBlob(value, at: _index);
-    }
-  }
+  set blob(Blob? value) => _mutate(
+    (d) => d.setBlob(value, key: _key!),
+    (a) => a.setBlob(value, at: _index),
+  );
 
   @override
-  set array(Array? value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setArray(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setArray(value, at: _index);
-    }
-  }
+  set array(Array? value) => _mutate(
+    (d) => d.setArray(value, key: _key!),
+    (a) => a.setArray(value, at: _index),
+  );
 
   @override
-  set dictionary(Dictionary? value) {
-    _checkHasParent();
-
-    if (_key != null) {
-      (_parent as MutableDictionary).setDictionary(value, key: _key!);
-    } else {
-      (_parent as MutableArray).setDictionary(value, at: _index);
-    }
-  }
+  set dictionary(Dictionary? value) => _mutate(
+    (d) => d.setDictionary(value, key: _key!),
+    (a) => a.setDictionary(value, at: _index),
+  );
 
   @override
   MutableFragment operator [](Object indexOrKey) =>
       _updateSubscript(indexOrKey) ? this : _emptyInstance;
 
-  void _checkHasParent() {
-    if (_parent == null) {
+  void _mutate(
+    void Function(MutableDictionaryInterface) onDict,
+    void Function(MutableArrayInterface) onArr,
+  ) {
+    final parent = _parent;
+    if (parent == null) {
       throw StateError(
         'The value of a Fragment cannot be set if it references a path outside '
         'an existing collection.',
       );
+    }
+    if (_key != null) {
+      onDict(parent as MutableDictionaryInterface);
+    } else {
+      onArr(parent as MutableArrayInterface);
     }
   }
 }
