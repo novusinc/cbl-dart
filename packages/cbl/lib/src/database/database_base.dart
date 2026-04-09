@@ -293,12 +293,31 @@ mixin CollectionBase<T extends DocumentDelegate> implements Collection {
     // Assign document to this collection.
     document.setCollection(this);
 
-    // If document is new init delegate with collection specific implementation.
+    // If document is new, swap to the collection-specific delegate.
+    //
+    // Each delegate owns its own property storage (_root) for web/native
+    // decoupling, so the in-memory state must be transferred via encoding.
+    // We encode properties from the old delegate, pass the encoded data to
+    // the new one, and initialize its _root via createProperties().
+    // The document remains fully usable (readable/writable) after save.
     if (delegate is NewDocumentDelegate) {
-      document.setDelegate(
-        createNewDocumentDelegate(delegate),
-        updateProperties: false,
-      );
+      final encoded = document.encodeProperties();
+
+      FutureOr<T> completeSwap(Object encodedProperties) {
+        final newDelegate = createNewDocumentDelegate(delegate);
+        newDelegate.encodedProperties = encodedProperties;
+        document.setDelegate(newDelegate, updateProperties: true);
+        delegate = document.delegate as T;
+        if (updateEncodedProperties) {
+          return document.updateEncodedProperties().then((_) => delegate as T);
+        }
+        return delegate as T;
+      }
+
+      if (encoded is Future<Object>) {
+        return encoded.then(completeSwap);
+      }
+      return completeSwap(encoded);
     }
 
     delegate = document.delegate as T;
