@@ -40,7 +40,8 @@ embedder="$EMBEDDER"
 targetOs="$TARGET_OS"
 testPackage="$TEST_PACKAGE"
 testPackageDir="packages/$testPackage"
-testAppBundleId="com.terwesten.gabriel.cblE2eTestsFlutter"
+appleTestAppBundleId="com.terwesten.gabriel.cblE2eTestsFlutter"
+androidTestAppId="com.terwesten.gabriel.cbl_e2e_tests_flutter"
 iosVersion="18-6"
 iosDevice="iPhone 16"
 androidVersion="27"
@@ -109,7 +110,9 @@ function startVirtualDevices() {
         ./tools/apple-simulator.sh start -o "iOS-$iosVersion" -d "$iosDevice"
         ;;
     Android)
+        _printAndroidHostDiagnostics
         ./tools/android-emulator.sh createAndStart -a "$androidVersion" -d "$androidDevice"
+        _resetAndroidAdbServer
         ./tools/android-emulator.sh setupReversePort 4984
         ./tools/android-emulator.sh setupReversePort 4985
         ;;
@@ -139,14 +142,40 @@ function runUnitTests() {
 function _prepareStandaloneSanitizerNativeAssets() {
     requireEnvVar DART_TEST_PLATFORM
 
-    # `dart test -p vm-asan` compiles test suites to native shared libraries,
-    # but that execution path does not currently wire native assets into the
-    # generated process. Build hooks still materialize the native libraries
-    # into `.dart_tool/lib`, so preload them to satisfy `@ffi.DefaultAsset`'s
-    # fallback to process symbol lookup.
-    dart test --help >/dev/null
+    # `dart test -p vm-asan` compiles test suites to native executables, but
+    # that execution path does not currently wire native (code) assets into the
+    # generated process. The build hooks still materialize the native libraries
+    # when a test suite is built, so build them here and preload them to satisfy
+    # `@Native`/`@ffi.DefaultAsset`'s fallback to process symbol lookup.
+    #
+    # Building the native assets requires actually compiling a test suite;
+    # `dart test --help` no longer triggers the build hooks. Compile the
+    # placeholder empty test to run the build hooks without running the real
+    # suite. It exits non-zero because the file contains no tests, so ignore its
+    # exit status — a genuine build failure surfaces below when no libraries are
+    # found.
+    dart test test/empty_test.dart >/dev/null 2>&1 || true
 
-    local nativeLibDir="$PWD/.dart_tool/lib"
+    # With pub workspaces, recent Dart SDKs create the flat native-asset `lib`
+    # directory at the workspace root rather than in the package directory.
+    # Probe both locations and use the first that contains the libraries so the
+    # step keeps working regardless of which layout the SDK uses.
+    local nativeLibDir=""
+    local candidate
+    for candidate in "$workspaceDir/.dart_tool/lib" "$PWD/.dart_tool/lib"; do
+        if find "$candidate" -maxdepth 1 -type f -name 'libcblitedart.so*' \
+            2>/dev/null | grep -q .; then
+            nativeLibDir="$candidate"
+            break
+        fi
+    done
+
+    if [ -z "$nativeLibDir" ]; then
+        echo "No native libraries found to preload in" \
+            "$workspaceDir/.dart_tool/lib or $PWD/.dart_tool/lib"
+        exit 1
+    fi
+
     export LD_LIBRARY_PATH="$nativeLibDir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
     local libcblite
@@ -169,6 +198,172 @@ function _prepareStandaloneSanitizerNativeAssets() {
     fi
 
     export LD_PRELOAD="$(IFS=:; echo "${preloadLibs[*]}")"
+}
+
+function _printAndroidState() {
+    if [[ "$targetOs" != "Android" || -z "${ANDROID_HOME:-}" ]]; then
+        return 0
+    fi
+
+    echo "=== Android device state ==="
+    _runAndroidProbe "adb devices" 10s "$ANDROID_HOME/platform-tools/adb" devices -l
+    _runAndroidProbe "adb get-state" 10s "$ANDROID_HOME/platform-tools/adb" -s "emulator-5554" get-state
+    _runAndroidShellProbe "sys.boot_completed" 10s getprop sys.boot_completed
+    _runAndroidShellProbe "dev.bootcomplete" 10s getprop dev.bootcomplete
+    _runAndroidShellProbe "package manager ping" 10s cmd package list packages "$androidTestAppId"
+    echo "=== End Android device state ==="
+}
+
+function _runWithTimeout() {
+    local timeoutDuration="$1"
+    shift
+
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$timeoutDuration" "$@"
+    elif command -v gtimeout >/dev/null 2>&1; then
+        gtimeout "$timeoutDuration" "$@"
+    else
+        "$@"
+    fi
+}
+
+function _runAndroidProbe() {
+    local label="$1"
+    local timeoutDuration="$2"
+    shift 2
+
+    echo "--- $label ---"
+    if ! _runWithTimeout "$timeoutDuration" "$@" 2>&1; then
+        echo "$label failed or timed out after $timeoutDuration"
+    fi
+}
+
+function _runAndroidShellProbe() {
+    local label="$1"
+    local timeoutDuration="$2"
+    shift 2
+
+    _runAndroidProbe "$label" "$timeoutDuration" \
+        "$ANDROID_HOME/platform-tools/adb" -s "emulator-5554" shell "$@"
+}
+
+function _printAndroidHostDiagnostics() {
+    if [[ "$targetOs" != "Android" || -z "${ANDROID_HOME:-}" ]]; then
+        return 0
+    fi
+
+    local adb="$ANDROID_HOME/platform-tools/adb"
+    local emulator="$ANDROID_HOME/emulator/emulator"
+
+    echo "=== Android host diagnostics ==="
+    _runAndroidProbe "uname" 10s uname -a
+    if command -v nproc >/dev/null 2>&1; then
+        _runAndroidProbe "cpu count" 10s nproc
+    elif command -v sysctl >/dev/null 2>&1; then
+        _runAndroidProbe "cpu count" 10s sysctl -n hw.ncpu
+    fi
+    if command -v lscpu >/dev/null 2>&1; then
+        _runAndroidProbe "cpu" 10s sh -c 'lscpu | sed -n "1,30p"'
+    elif command -v sysctl >/dev/null 2>&1; then
+        _runAndroidProbe "cpu" 10s sh -c 'sysctl -n machdep.cpu.brand_string 2>/dev/null; sysctl hw.physicalcpu hw.logicalcpu 2>/dev/null'
+    fi
+    if command -v free >/dev/null 2>&1; then
+        _runAndroidProbe "memory" 10s free -m
+    elif command -v vm_stat >/dev/null 2>&1; then
+        _runAndroidProbe "memory" 10s vm_stat
+    fi
+    echo "--- kvm device ---"
+    if [ -e /dev/kvm ]; then
+        ls -l /dev/kvm 2>&1 || true
+    else
+        echo "/dev/kvm not present"
+    fi
+    _runAndroidProbe "adb version" 10s "$adb" version
+    _runAndroidProbe "adb server-status" 10s "$adb" server-status
+    if [ -x "$emulator" ]; then
+        _runAndroidProbe "emulator version" 10s "$emulator" -version
+        _runAndroidProbe "emulator accel check" 10s "$emulator" -accel-check
+    fi
+    echo "=== End Android host diagnostics ==="
+}
+
+function _resetAndroidAdbServer() {
+    if [[ "$targetOs" != "Android" || -z "${ANDROID_HOME:-}" ]]; then
+        return 0
+    fi
+
+    local adb="$ANDROID_HOME/platform-tools/adb"
+
+    echo "=== Resetting Android ADB server ==="
+    _runAndroidProbe "adb kill-server" 10s "$adb" kill-server
+    _runAndroidProbe "adb start-server" 10s "$adb" start-server
+    _runAndroidProbe "adb wait-for-device after reset" 60s "$adb" -s "emulator-5554" wait-for-device
+    _runAndroidProbe "adb devices after reset" 20s "$adb" devices -l
+    echo "=== End Android ADB server reset ==="
+}
+
+function _printAndroidDriveHeartbeat() {
+    if [[ "$targetOs" != "Android" || -z "${ANDROID_HOME:-}" ]]; then
+        return 0
+    fi
+
+    local adb="$ANDROID_HOME/platform-tools/adb"
+
+    echo "=== Android flutter drive heartbeat $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
+    _runAndroidProbe "adb devices" 10s "$adb" devices -l
+    _runAndroidProbe "adb get-state" 10s "$adb" -s "emulator-5554" get-state
+    _runAndroidShellProbe "sys.boot_completed" 10s getprop sys.boot_completed
+    _runAndroidShellProbe "dev.bootcomplete" 10s getprop dev.bootcomplete
+    _runAndroidShellProbe "package manager ping" 10s cmd package list packages "$androidTestAppId"
+    _runAndroidShellProbe "app process" 10s pidof "$androidTestAppId"
+    _runAndroidShellProbe "activity top" 10s dumpsys activity top
+    _runAndroidShellProbe "package state" 10s dumpsys package "$androidTestAppId"
+    _runAndroidProbe "recent logcat" 15s "$adb" -s "emulator-5554" logcat -d -t 160 -v threadtime
+    _runAndroidProbe "adb server sockets" 10s ss -tanp
+    pgrep -af 'flutter|adb|gradle|java|qemu' || true
+    echo "=== End Android flutter drive heartbeat ==="
+}
+
+function _runFlutterDrive() {
+    local driveVerboseFlag="${1:-}"
+    local dartDefineArgs=()
+    read -r -a dartDefineArgs <<< "$DART_DEFINES"
+
+    local flutterDriveCommand=(
+        flutter drive
+        -d "$device"
+        "${dartDefineArgs[@]}"
+    )
+    [ -n "$noBuildFlag" ] && flutterDriveCommand+=("$noBuildFlag")
+    flutterDriveCommand+=(
+        --keep-app-running
+        --driver test_driver/integration_test.dart
+        --target integration_test/e2e_test.dart
+    )
+    [ -n "$driveVerboseFlag" ] && flutterDriveCommand+=("$driveVerboseFlag")
+
+    if [ "$targetOs" != "Android" ]; then
+        "${flutterDriveCommand[@]}"
+        return
+    fi
+
+    "${flutterDriveCommand[@]}" &
+
+    local drivePid=$!
+    local driveStatus=0
+    local secondsSinceHeartbeat=0
+
+    while kill -0 "$drivePid" 2>/dev/null; do
+        sleep 10
+        secondsSinceHeartbeat=$((secondsSinceHeartbeat + 10))
+        if [ "$secondsSinceHeartbeat" -ge 60 ] && kill -0 "$drivePid" 2>/dev/null; then
+            _printAndroidDriveHeartbeat
+            secondsSinceHeartbeat=0
+        fi
+    done
+
+    wait "$drivePid" || driveStatus=$?
+    return "$driveStatus"
 }
 
 function runE2ETests() {
@@ -250,10 +445,16 @@ function runE2ETests() {
 
         local verboseFlag=""
         if isDebug; then verboseFlag="-v"; fi
+        local driveVerboseFlag="$verboseFlag"
+        if [ "$targetOs" = "Android" ]; then
+            driveVerboseFlag="-v"
+        fi
 
         # Build the app explicitly when needed:
         # - iOS: always, because we need the bundle for simulator readiness
         #   checks before flutter drive.
+        # - Android: always, so Gradle/build hangs are visible separately from
+        #   device launch and driver waits.
         # - Debug mode: always, so we can inspect the bundle afterwards.
         # Otherwise, let flutter drive handle the build implicitly.
         local buildTarget
@@ -270,10 +471,17 @@ function runE2ETests() {
         iOS) buildFlags="--simulator --no-codesign" ;;
         esac
         local didExplicitBuild=false
-        if [ "$targetOs" = "iOS" ] || isDebug; then
+        if [ "$targetOs" = "iOS" ] || [ "$targetOs" = "Android" ] || isDebug; then
             echo "=== Building Flutter app for $targetOs ==="
-            flutter build "$buildTarget" --debug $buildFlags $verboseFlag $DART_DEFINES 2>&1
+            flutter build "$buildTarget" \
+                --debug \
+                --target integration_test/e2e_test.dart \
+                $buildFlags \
+                $verboseFlag \
+                $DART_DEFINES \
+                2>&1
             didExplicitBuild=true
+            echo "=== Finished building Flutter app for $targetOs ==="
         fi
 
         if isDebug; then
@@ -357,7 +565,7 @@ function runE2ETests() {
                         xcrun simctl install "$simId" "$appBundle" 2>&1 || true
 
                         echo "--- Test-launching app ---"
-                        xcrun simctl launch --terminate-running-process "$simId" "$testAppBundleId" 2>&1 || true
+                        xcrun simctl launch --terminate-running-process "$simId" "$appleTestAppBundleId" 2>&1 || true
                         sleep 5
 
                         echo "--- Checking if app process is alive ---"
@@ -367,7 +575,7 @@ function runE2ETests() {
                         find ~/Library/Logs/DiagnosticReports -name "Runner*" -newer "$appBundle" 2>/dev/null || echo "No crash logs"
 
                         echo "--- Terminate pre-launch ---"
-                        xcrun simctl terminate "$simId" "$testAppBundleId" 2>/dev/null || true
+                        xcrun simctl terminate "$simId" "$appleTestAppBundleId" 2>/dev/null || true
                         sleep 2
                     fi
                 fi
@@ -384,14 +592,16 @@ function runE2ETests() {
         # flag, which we need to collect logs from devices.
         local noBuildFlag=""
         if [ "$didExplicitBuild" = true ]; then noBuildFlag="--no-build"; fi
-        flutter drive \
-            -d "$device" \
-            $DART_DEFINES \
-            $noBuildFlag \
-            --keep-app-running \
-            --driver test_driver/integration_test.dart \
-            --target integration_test/e2e_test.dart \
-            $verboseFlag
+        _printAndroidState
+        echo "=== Running Flutter drive for $targetOs ==="
+        local driveStatus=0
+        _runFlutterDrive "$driveVerboseFlag" || driveStatus=$?
+        if [ "$driveStatus" -ne 0 ]; then
+            echo "Flutter drive failed with exit code $driveStatus"
+            _printAndroidDriveHeartbeat
+            return "$driveStatus"
+        fi
+        echo "=== Finished Flutter drive for $targetOs ==="
         ;;
     esac
 }
@@ -443,7 +653,9 @@ function _collectCrashReportsLinuxFlutter() {
 }
 
 function _isAndroidEmulatorReachable() {
-    "$ANDROID_HOME/platform-tools/adb" -s "emulator-5554" get-state 2>/dev/null | grep -q "device"
+    local adbState
+    adbState="$(_runWithTimeout 10s "$ANDROID_HOME/platform-tools/adb" -s "emulator-5554" get-state 2>/dev/null || true)"
+    [[ "$adbState" == "device" ]]
 }
 
 function _collectCrashReportsAndroid() {
@@ -451,7 +663,9 @@ function _collectCrashReportsAndroid() {
         echo "Android emulator is not reachable, skipping bugreport collection"
         return 0
     fi
-    ./tools/android-emulator.sh bugreport -o "$testResultsDir"
+
+    _runWithTimeout 90s ./tools/android-emulator.sh bugreport -o "$testResultsDir" || \
+        echo "Android bugreport collection failed or timed out"
 }
 
 function _collectCblLogsStandalone() {
@@ -484,7 +698,7 @@ function _collectCblLogsIosSimulator() {
     ./tools/apple-simulator.sh copyData \
         -o "iOS-$iosVersion" \
         -d "$iosDevice" \
-        -b "$testAppBundleId" \
+        -b "$appleTestAppBundleId" \
         -f "Library/Caches/cbl_flutter/logs" \
         -t "$testResultsDir"
 }
@@ -492,7 +706,7 @@ function _collectCblLogsIosSimulator() {
 function _collectCblLogsMacOS() {
     echo "Collecting Couchbase Lite logs from macOS app"
 
-    local appDataContainer="$HOME/Library/Containers/$testAppBundleId/Data"
+    local appDataContainer="$HOME/Library/Containers/$appleTestAppBundleId/Data"
     local cblLogsDir="$appDataContainer/Library/Caches/cbl_flutter/logs"
 
     if [ ! -e "$cblLogsDir" ]; then
@@ -510,9 +724,99 @@ function _collectCblLogsAndroid() {
         echo "Android emulator is not reachable, skipping app data collection"
         return 0
     fi
-    ./tools/android-emulator.sh copyAppData
+    _runWithTimeout 45s ./tools/android-emulator.sh copyAppData || {
+        echo "Android app data collection failed"
+        return 0
+    }
     zip -r appData.zip appData
     mv appData.zip "$testResultsDir"
+}
+
+function _collectAndroidDiagnostics() {
+    echo "Collecting Android diagnostics"
+
+    local outputDir="$testResultsDir/android"
+    mkdir -p "$outputDir"
+
+    if [[ -n "${ANDROID_HOME:-}" ]]; then
+        local adb="$ANDROID_HOME/platform-tools/adb"
+        local emulator="$ANDROID_HOME/emulator/emulator"
+
+        _runWithTimeout 10s "$adb" version >"$outputDir/adb-version.txt" 2>&1 || \
+            echo "adb version failed or timed out" >>"$outputDir/adb-version.txt"
+        _runWithTimeout 10s "$adb" server-status >"$outputDir/adb-server-status.txt" 2>&1 || \
+            echo "adb server-status failed or timed out" >>"$outputDir/adb-server-status.txt"
+        _runWithTimeout 10s "$adb" devices -l >"$outputDir/adb-devices.txt" 2>&1 || \
+            echo "adb devices failed or timed out" >>"$outputDir/adb-devices.txt"
+
+        if [ -x "$emulator" ]; then
+            _runWithTimeout 10s "$emulator" -version >"$outputDir/emulator-version.txt" 2>&1 || \
+                echo "emulator -version failed or timed out" >>"$outputDir/emulator-version.txt"
+            _runWithTimeout 10s "$emulator" -accel-check >"$outputDir/emulator-accel-check.txt" 2>&1 || \
+                echo "emulator -accel-check failed or timed out" >>"$outputDir/emulator-accel-check.txt"
+        fi
+    fi
+
+    ps -ef >"$outputDir/host-processes.txt" 2>&1 || true
+    uname -a >"$outputDir/host-uname.txt" 2>&1 || true
+    if command -v nproc >/dev/null 2>&1; then
+        nproc >"$outputDir/host-cpu-count.txt" 2>&1 || true
+    elif command -v sysctl >/dev/null 2>&1; then
+        sysctl -n hw.ncpu >"$outputDir/host-cpu-count.txt" 2>&1 || true
+    fi
+    if command -v lscpu >/dev/null 2>&1; then
+        lscpu >"$outputDir/host-cpu.txt" 2>&1 || true
+    elif command -v sysctl >/dev/null 2>&1; then
+        {
+            sysctl -n machdep.cpu.brand_string 2>/dev/null
+            sysctl hw.physicalcpu hw.logicalcpu 2>/dev/null
+        } >"$outputDir/host-cpu.txt" 2>&1 || true
+    fi
+    if [ -e /dev/kvm ]; then
+        ls -l /dev/kvm >"$outputDir/host-kvm.txt" 2>&1 || true
+    else
+        echo "/dev/kvm not present" >"$outputDir/host-kvm.txt"
+    fi
+    df -h >"$outputDir/host-disk.txt" 2>&1 || true
+    if command -v free >/dev/null 2>&1; then
+        free -m >"$outputDir/host-memory.txt" 2>&1 || true
+    elif command -v vm_stat >/dev/null 2>&1; then
+        vm_stat >"$outputDir/host-memory.txt" 2>&1 || true
+    fi
+    if command -v ss >/dev/null 2>&1; then
+        ss -tanp >"$outputDir/host-sockets.txt" 2>&1 || true
+    elif command -v netstat >/dev/null 2>&1; then
+        netstat -an >"$outputDir/host-sockets.txt" 2>&1 || true
+    fi
+
+    if ! _isAndroidEmulatorReachable; then
+        echo "Android emulator is not reachable, skipping emulator diagnostics"
+        return 0
+    fi
+
+    ./tools/android-emulator.sh diagnostics -o "$outputDir" || \
+        echo "Android diagnostics collection failed"
+}
+
+function _collectProcessList() {
+    local name="${1:-processes}"
+
+    echo "Collecting process list"
+    ps -ef >"$testResultsDir/$name.txt" 2>&1 || true
+}
+
+function _collectGradleDiagnostics() {
+    echo "Collecting Gradle diagnostics"
+
+    local outputDir="$testResultsDir/gradle"
+    mkdir -p "$outputDir"
+
+    if [[ -d "$HOME/.gradle/daemon" ]]; then
+        tar -czf "$outputDir/daemon-logs.tar.gz" -C "$HOME/.gradle" daemon 2>&1 || \
+            echo "Gradle daemon log collection failed"
+    else
+        echo "No Gradle daemon directory found"
+    fi
 }
 
 function _collectCblLogsLinux() {
@@ -591,11 +895,14 @@ function collectTestResults() {
     requireEnvVar TARGET_OS
     requireEnvVar TEST_PACKAGE
 
-    mkdir "$testResultsDir"
+    mkdir -p "$testResultsDir"
+
+    _collectProcessList processes-before-wait
 
     # Wait for crash reports/core dumps.
     sleep 60
 
+    _collectProcessList processes-after-wait
     _collectCouchbaseServerLogs
     _collectSyncGatewayLogs
 
@@ -629,6 +936,8 @@ function collectTestResults() {
             _collectCblLogsIosSimulator
             ;;
         Android)
+            _collectGradleDiagnostics
+            _collectAndroidDiagnostics
             _collectCrashReportsAndroid
             _collectCblLogsAndroid
             ;;
@@ -672,17 +981,11 @@ function checkBuildRunnerOutput() {
     exit 1
 }
 
-# Uploads coverage data to codecov.
-#
-# The first and only parameter is a comma separated list of flags to be
-# associated with the uploaded coverage data.
-function uploadCoverageData() {
+# Formats coverage data as lcov.
+function formatCoverageData() {
     requireEnvVar EMBEDDER
     requireEnvVar TEST_PACKAGE
 
-    local flags="$1"
-
-    # Format coverage data as lcov
     case "$embedder" in
     standalone)
         ./tools/coverage.sh dartToLcov "$testPackageDir"
@@ -692,30 +995,60 @@ function uploadCoverageData() {
         # location.
         ;;
     esac
+}
 
-    # Install codecov uploader
-    case "$OSTYPE" in
-    linux*)
-        retry 3 10 curl --fail -Os https://cli.codecov.io/latest/linux/codecov
-        chmod +x codecov
+function _hasCoverageInput() {
+    case "$embedder" in
+    standalone)
+        [ -d "$testPackageDir/coverage/dart" ] && \
+            find "$testPackageDir/coverage/dart" -type f | grep -q .
         ;;
-    darwin*)
-        retry 3 10 curl --fail -Os https://cli.codecov.io/latest/macos/codecov
-        chmod +x codecov
+    flutter)
+        [ -f "$testPackageDir/coverage/lcov.info" ]
         ;;
-    mingw* | msys* | cygwin*)
-        retry 3 10 curl --fail -Os https://cli.codecov.io/latest/windows/codecov.exe
+    *)
+        return 1
         ;;
     esac
+}
 
-    # Upload coverage data
-    ./codecov \
-        --verbose \
-        upload-process \
-        --fail-on-error \
-        --flag "$flags" \
-        --file "$testPackageDir/coverage/lcov.info" \
-        --commit-sha "$GITHUB_SHA"
+# Collects coverage data in a repository-root artifact directory.
+#
+# The first parameter is the unique upload name.
+# The second parameter is the coverage artifact group.
+function collectCoverageData() {
+    local uploadName="$1"
+    local artifactGroup="$2"
+    local artifactDir="${COVERAGE_ARTIFACTS_DIR:-coverage-artifacts}"
+    local allowMissing="${ALLOW_MISSING_COVERAGE:-false}"
+
+    if ! _hasCoverageInput; then
+        echo "Did not find coverage input for $uploadName"
+        if [ "$allowMissing" = true ]; then
+            return 0
+        fi
+        return 1
+    fi
+
+    if ! formatCoverageData; then
+        echo "Failed to format coverage data for $uploadName"
+        if [ "$allowMissing" = true ]; then
+            return 0
+        fi
+        return 1
+    fi
+
+    local lcovFile="$testPackageDir/coverage/lcov.info"
+    if [ ! -f "$lcovFile" ]; then
+        echo "Did not find formatted coverage data at $lcovFile"
+        if [ "$allowMissing" = true ]; then
+            return 0
+        fi
+        return 1
+    fi
+
+    mkdir -p "$artifactDir/$artifactGroup"
+    cp "$lcovFile" "$artifactDir/$artifactGroup/$uploadName.lcov.info"
 }
 
 "$@"

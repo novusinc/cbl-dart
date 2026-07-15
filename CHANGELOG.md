@@ -3,6 +3,98 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## 2026-06-16
+
+### Changes
+
+---
+
+Packages with breaking changes:
+
+ - There are no breaking changes in this release.
+
+Packages with other changes:
+
+ - [`cbl` - `v4.0.0-dev.9`](#cbl---v400-dev9)
+ - [`cbl_generator` - `v0.4.0-dev.9`](#cbl_generator---v040-dev9)
+ - [`cbl_sentry` - `v3.0.0-dev.9`](#cbl_sentry---v300-dev9)
+
+Packages with dependency updates only:
+
+> Packages listed below depend on other packages in this workspace that have had changes. Their versions have been incremented to bump the minimum dependency versions of the packages they depend upon in this project.
+
+ - `cbl_generator` - `v0.4.0-dev.9`
+ - `cbl_sentry` - `v3.0.0-dev.9`
+
+---
+
+#### `cbl` - `v4.0.0-dev.9`
+
+ - **FIX**(cbl): make build hook a no-op when no code assets are requested ([#977](https://github.com/cbl-dart/cbl-dart/issues/977)). ([a2cb82e0](https://github.com/cbl-dart/cbl-dart/commit/a2cb82e02cc3eebbdac261ae91af7e2d3b6b3c1e))
+
+
+## 2026-05-17
+
+### Changes
+
+---
+
+Packages with breaking changes:
+
+ - There are no breaking changes in this release.
+
+Packages with other changes:
+
+ - [`cbl` - `v4.0.0-dev.8`](#cbl---v400-dev8)
+ - [`cbl_generator` - `v0.4.0-dev.8`](#cbl_generator---v040-dev8)
+ - [`cbl_sentry` - `v3.0.0-dev.8`](#cbl_sentry---v300-dev8)
+
+Packages with dependency updates only:
+
+> Packages listed below depend on other packages in this workspace that have had changes. Their versions have been incremented to bump the minimum dependency versions of the packages they depend upon in this project.
+
+ - `cbl_generator` - `v0.4.0-dev.8`
+ - `cbl_sentry` - `v3.0.0-dev.8`
+
+---
+
+#### `cbl` - `v4.0.0-dev.8`
+
+ - **REFACTOR**(cbl): Harden outbound FFI struct initialization ([#953](https://github.com/cbl-dart/cbl-dart/issues/953)). ([9b0805a3](https://github.com/cbl-dart/cbl-dart/commit/9b0805a390ad88e024a5b626f472938114ad0915))
+
+
+## 2026-05-17
+
+### Changes
+
+---
+
+Packages with breaking changes:
+
+ - There are no breaking changes in this release.
+
+Packages with other changes:
+
+ - [`cbl` - `v4.0.0-dev.7`](#cbl---v400-dev7)
+ - [`cbl_generator` - `v0.4.0-dev.7`](#cbl_generator---v040-dev7)
+ - [`cbl_sentry` - `v3.0.0-dev.7`](#cbl_sentry---v300-dev7)
+
+Packages with dependency updates only:
+
+> Packages listed below depend on other packages in this workspace that have had changes. Their versions have been incremented to bump the minimum dependency versions of the packages they depend upon in this project.
+
+ - `cbl_generator` - `v0.4.0-dev.7`
+ - `cbl_sentry` - `v3.0.0-dev.7`
+
+---
+
+#### `cbl` - `v4.0.0-dev.7`
+
+ - **REFACTOR**(cbl): enterprise gating to use capability-based messages ([#937](https://github.com/cbl-dart/cbl-dart/issues/937)). ([42a4f856](https://github.com/cbl-dart/cbl-dart/commit/42a4f85691e39b7465f1d2a2825339ded3949e2b))
+ - **FIX**(cbl): add algorithm include ([#949](https://github.com/cbl-dart/cbl-dart/issues/949)). ([1d650903](https://github.com/cbl-dart/cbl-dart/commit/1d65090346d17080e5381a2d8c2f6495ec7c5f4b))
+ - **FIX**(cbl): fullSync FFI config initialization and re-enable Linux replication tests ([#943](https://github.com/cbl-dart/cbl-dart/issues/943)). ([7eec48e5](https://github.com/cbl-dart/cbl-dart/commit/7eec48e5b9c3ab5acc4a50a5a6ac5af731c0c4ec))
+
+
 ## 2026-03-24
 
 ### Changes

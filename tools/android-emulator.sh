@@ -22,7 +22,7 @@ fi
 emulatorName="cbl-dart"
 emulatorPort=5554
 serialName="emulator-$emulatorPort"
-appBundleId="com.terwesten.gabriel.cbl_e2e_tests_flutter"
+androidTestAppId="com.terwesten.gabriel.cbl_e2e_tests_flutter"
 
 # === Usage ===================================================================
 
@@ -31,6 +31,9 @@ function usage() {
 COMMANDS
     createAndStart -a API-LEVEL -d DEVICE
         creates and starts an emulator
+
+    diagnostics -o OUTPUT-DIRECTORY
+        collects emulator diagnostics
 
     setupReversePort PORT
         proxies a port from the emulator to the host
@@ -65,6 +68,111 @@ function requireOption() {
 
 # === Command implementations =================================================
 
+function adbForEmulator() {
+    "$ANDROID_HOME/platform-tools/adb" -s "$serialName" "$@"
+}
+
+function runWithTimeout() {
+    local timeoutDuration="$1"
+    shift
+
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$timeoutDuration" "$@"
+    elif command -v gtimeout >/dev/null 2>&1; then
+        gtimeout "$timeoutDuration" "$@"
+    else
+        "$@"
+    fi
+}
+
+function collectDiagnostic() {
+    local outputFile="$1"
+    local timeoutDuration="$2"
+    shift 2
+
+    {
+        printf 'Command:'
+        printf ' %q' "$@"
+        printf '\n\n'
+    } >"$outputFile"
+
+    if ! runWithTimeout "$timeoutDuration" "$@" >>"$outputFile" 2>&1; then
+        echo >>"$outputFile"
+        echo "Command failed or timed out after $timeoutDuration" >>"$outputFile"
+    fi
+}
+
+function collectAdbDiagnostic() {
+    local outputFile="$1"
+    local timeoutDuration="$2"
+    shift 2
+
+    collectDiagnostic "$outputFile" "$timeoutDuration" \
+        "$ANDROID_HOME/platform-tools/adb" -s "$serialName" "$@"
+}
+
+function waitForBootProperty() {
+    local property="$1"
+    local expected="$2"
+    local timeoutSeconds="$3"
+    local elapsed=0
+
+    echo "Waiting for $property to become $expected..."
+
+    while [[ $elapsed -lt $timeoutSeconds ]]; do
+        local value
+        value="$(runWithTimeout 10s \
+            "$ANDROID_HOME/platform-tools/adb" -s "$serialName" shell getprop "$property" \
+            2>/dev/null | tr -d '\r' || true)"
+
+        if [[ "$value" == "$expected" ]]; then
+            echo "$property is $expected"
+            return 0
+        fi
+
+        sleep 2
+        elapsed=$((elapsed + 2))
+    done
+
+    echo "Timed out waiting for $property to become $expected"
+    return 1
+}
+
+function waitForPackageManager() {
+    local timeoutSeconds="$1"
+    local elapsed=0
+
+    echo "Waiting for Android package manager..."
+
+    while [[ $elapsed -lt $timeoutSeconds ]]; do
+        if runWithTimeout 10s \
+            "$ANDROID_HOME/platform-tools/adb" -s "$serialName" shell cmd package list packages \
+            >/dev/null 2>&1; then
+            echo "Android package manager is ready"
+            return 0
+        fi
+
+        sleep 2
+        elapsed=$((elapsed + 2))
+    done
+
+    echo "Timed out waiting for Android package manager"
+    return 1
+}
+
+function waitForEmulatorReady() {
+    echo "Waiting for emulator to become ready..."
+    runWithTimeout 180s "$ANDROID_HOME/platform-tools/adb" -s "$serialName" wait-for-device
+    waitForBootProperty sys.boot_completed 1 180
+    waitForBootProperty dev.bootcomplete 1 180
+    waitForPackageManager 180
+    runWithTimeout 10s \
+        "$ANDROID_HOME/platform-tools/adb" -s "$serialName" shell input keyevent 82 \
+        >/dev/null 2>&1 || true
+    "$ANDROID_HOME/platform-tools/adb" devices -l
+    echo "Emulator is ready"
+}
+
 function createAndStart() {
     local apiLevel=""
     local device=""
@@ -90,7 +198,7 @@ function createAndStart() {
     sudo udevadm control --reload-rules
     sudo udevadm trigger --name-match=kvm
 
-    sudo apt-get install libpulse0
+    sudo apt-get install -y --no-install-recommends libpulse0
 
     yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
 
@@ -126,16 +234,14 @@ function createAndStart() {
         -no-window \
         -no-audio \
         -no-boot-anim \
+        -no-metrics \
         -partition-size 4096 \
         >./emulator-logs.txt 2>&1 &
 
     sleep 10
     cat ./emulator-logs.txt
 
-    # Wait for emulator to become ready.
-    echo "Waiting for emulator to become ready..."
-    "$ANDROID_HOME/platform-tools/adb" -s "$serialName" wait-for-device
-    echo "Emulator is ready"
+    waitForEmulatorReady
 }
 
 function setupReversePort() {
@@ -144,7 +250,72 @@ function setupReversePort() {
     requireOption -p PORT "$port"
 
     echo "Setting up reverse socket connect for port $port"
-    "$ANDROID_HOME/platform-tools/adb" -s "$serialName" reverse "tcp:$1" "tcp:$1"
+    runWithTimeout 10s \
+        "$ANDROID_HOME/platform-tools/adb" -s "$serialName" reverse "tcp:$port" "tcp:$port"
+}
+
+function diagnostics() {
+    local outputDirectory=""
+
+    while getopts "o:" optName; do
+        case "$optName" in
+        o)
+            outputDirectory="$OPTARG"
+            ;;
+        ?)
+            usageFailure
+            ;;
+        esac
+    done
+
+    requireOption -o OUTPUT-DIRECTORY "$outputDirectory"
+
+    mkdir -p "$outputDirectory"
+
+    collectDiagnostic "$outputDirectory/adb-version.txt" 10s \
+        "$ANDROID_HOME/platform-tools/adb" version
+    collectDiagnostic "$outputDirectory/adb-server-status.txt" 10s \
+        "$ANDROID_HOME/platform-tools/adb" server-status
+    collectDiagnostic "$outputDirectory/adb-devices.txt" 10s \
+        "$ANDROID_HOME/platform-tools/adb" devices -l
+    collectDiagnostic "$outputDirectory/emulator-version.txt" 10s \
+        "$ANDROID_HOME/emulator/emulator" -version
+    collectDiagnostic "$outputDirectory/emulator-accel-check.txt" 10s \
+        "$ANDROID_HOME/emulator/emulator" -accel-check
+    collectDiagnostic "$outputDirectory/kvm-device.txt" 10s \
+        ls -l /dev/kvm
+    collectAdbDiagnostic "$outputDirectory/adb-get-state.txt" 10s \
+        get-state
+    collectAdbDiagnostic "$outputDirectory/getprop.txt" 20s \
+        shell getprop
+    collectAdbDiagnostic "$outputDirectory/package-list.txt" 15s \
+        shell cmd package list packages -f
+    collectAdbDiagnostic "$outputDirectory/dumpsys-package-app.txt" 20s \
+        shell dumpsys package "$androidTestAppId"
+    collectAdbDiagnostic "$outputDirectory/dumpsys-package-manager.txt" 20s \
+        shell dumpsys package
+    collectAdbDiagnostic "$outputDirectory/dumpsys-activity-processes.txt" 20s \
+        shell dumpsys activity processes
+    collectAdbDiagnostic "$outputDirectory/dumpsys-activity-top.txt" 15s \
+        shell dumpsys activity top
+    collectAdbDiagnostic "$outputDirectory/dumpsys-activity-services.txt" 15s \
+        shell dumpsys activity services
+    collectAdbDiagnostic "$outputDirectory/ps.txt" 10s \
+        shell ps
+    collectAdbDiagnostic "$outputDirectory/top.txt" 10s \
+        shell top -b -n 1
+    collectAdbDiagnostic "$outputDirectory/disk.txt" 10s \
+        shell df
+    collectAdbDiagnostic "$outputDirectory/logcat-main.txt" 25s \
+        logcat -d -v threadtime
+    collectAdbDiagnostic "$outputDirectory/logcat-events.txt" 25s \
+        logcat -b events -d -v threadtime
+    collectAdbDiagnostic "$outputDirectory/dmesg.txt" 10s \
+        shell dmesg
+
+    if [[ -f ./emulator-logs.txt ]]; then
+        cp -a ./emulator-logs.txt "$outputDirectory/"
+    fi
 }
 
 function bugreport() {
@@ -167,8 +338,7 @@ function bugreport() {
 
     mkdir -p "$outputDirectory"
 
-    "$ANDROID_HOME/platform-tools/adb" \
-        -s "$serialName" \
+    adbForEmulator \
         bugreport \
         "$outputDirectory"
 
@@ -176,8 +346,8 @@ function bugreport() {
 }
 
 function copyAppData() {
-    "$ANDROID_HOME/platform-tools/adb" shell "run-as $appBundleId cp -r /data/data/$appBundleId /mnt/sdcard"
-    "$ANDROID_HOME/platform-tools/adb" pull "/mnt/sdcard/$appBundleId" "appData"
+    adbForEmulator shell "run-as $androidTestAppId cp -r /data/data/$androidTestAppId /mnt/sdcard"
+    adbForEmulator pull "/mnt/sdcard/$androidTestAppId" "appData"
 }
 
 # === Parse command ===========================================================
@@ -188,6 +358,7 @@ fi
 
 commands=(
     createAndStart
+    diagnostics
     setupReversePort
     bugreport
     copyAppData
